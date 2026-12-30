@@ -1,11 +1,16 @@
-@file:OptIn(ExperimentalMaterial3Api::class)
+@file:OptIn(
+    androidx.compose.material3.ExperimentalMaterial3Api::class,
+    androidx.compose.foundation.ExperimentalFoundationApi::class
+)
 
 package com.pocketscan.app.ui.library
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -13,6 +18,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -20,8 +26,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Info
@@ -30,7 +38,10 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.SelectAll
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.outlined.DocumentScanner
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
@@ -41,6 +52,7 @@ import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
@@ -66,6 +78,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.pocketscan.app.BuildConfig
 import com.pocketscan.app.data.db.DocumentEntity
+import com.pocketscan.app.scan.ShareQuality
+import com.pocketscan.app.ui.share.ShareQualityDialog
 import com.pocketscan.app.data.db.PageMatch
 import com.pocketscan.app.ui.components.FileImage
 import com.pocketscan.app.ui.components.ScanSourceSheet
@@ -89,6 +103,7 @@ fun LibraryScreen(
     val pageMatches by viewModel.pageMatches.collectAsStateWithLifecycle()
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val searchActive by viewModel.searchActive.collectAsStateWithLifecycle()
+    val selectedIds by viewModel.selection.collectAsStateWithLifecycle()
 
     var searchQuery by remember { mutableStateOf("") }
     var showSourceSheet by remember { mutableStateOf(false) }
@@ -96,6 +111,9 @@ fun LibraryScreen(
     var showAbout by remember { mutableStateOf(false) }
     var renameTarget by remember { mutableStateOf<DocumentEntity?>(null) }
     var deleteTarget by remember { mutableStateOf<DocumentEntity?>(null) }
+    // Which output the Good / Best / Excellent question is being asked for.
+    var pendingExport by remember { mutableStateOf<PendingExport?>(null) }
+    var showDeleteSelected by remember { mutableStateOf(false) }
 
     val snackbarHostState = remember { SnackbarHostState() }
 
@@ -118,7 +136,24 @@ fun LibraryScreen(
     Scaffold(
         snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
-            if (searchActive) {
+            if (selectedIds.isNotEmpty()) {
+                TopAppBar(
+                    title = {
+                        Text(
+                            "${selectedIds.size} selected",
+                            style = MaterialTheme.typography.titleMedium
+                        )
+                    },
+                    actions = {
+                        IconButton(onClick = { viewModel.selectAll(documents.map { it.id }) }) {
+                            Icon(Icons.Filled.SelectAll, contentDescription = "Select all")
+                        }
+                        IconButton(onClick = { viewModel.clearSelection() }) {
+                            Icon(Icons.Filled.Close, contentDescription = "Cancel selection")
+                        }
+                    }
+                )
+            } else if (searchActive) {
                 Surface(color = MaterialTheme.colorScheme.surface) {
                     Row(
                         modifier = Modifier
@@ -195,12 +230,65 @@ fun LibraryScreen(
                 )
             }
         },
+        bottomBar = {
+            if (selectedIds.isNotEmpty()) {
+                Surface(tonalElevation = 3.dp) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .navigationBarsPadding()
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedButton(
+                            onClick = {
+                                pendingExport = PendingExport(
+                                    kind = PendingExportKind.SHARE,
+                                    ids = selectedIds.toList()
+                                )
+                            },
+                            modifier = Modifier.weight(1f),
+                            enabled = !uiState.busy
+                        ) {
+                            Icon(Icons.Filled.Share, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Share")
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                pendingExport = PendingExport(
+                                    kind = PendingExportKind.GALLERY,
+                                    ids = selectedIds.toList()
+                                )
+                            },
+                            modifier = Modifier.weight(1f),
+                            enabled = !uiState.busy
+                        ) {
+                            Icon(Icons.Filled.PhotoLibrary, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Gallery")
+                        }
+                        OutlinedButton(
+                            onClick = { showDeleteSelected = true },
+                            modifier = Modifier.weight(1f),
+                            enabled = !uiState.busy
+                        ) {
+                            Icon(Icons.Filled.Delete, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Delete")
+                        }
+                    }
+                }
+            }
+        },
         floatingActionButton = {
-            ExtendedFloatingActionButton(
-                onClick = { showSourceSheet = true },
-                icon = { Icon(Icons.Filled.DocumentScanner, contentDescription = null) },
-                text = { Text("Scan") }
-            )
+            if (selectedIds.isEmpty()) {
+                ExtendedFloatingActionButton(
+                    onClick = { showSourceSheet = true },
+                    icon = { Icon(Icons.Filled.DocumentScanner, contentDescription = null) },
+                    text = { Text("Scan") }
+                )
+            }
         }
     ) { padding ->
         Box(
@@ -261,9 +349,23 @@ fun LibraryScreen(
                     items(documents, key = { it.id }) { document ->
                         DocumentRow(
                             document = document,
-                            onClick = { onOpenDocument(document.id) },
+                            selectionMode = selectedIds.isNotEmpty(),
+                            selected = selectedIds.contains(document.id),
+                            onClick = {
+                                if (selectedIds.isNotEmpty()) {
+                                    viewModel.toggleSelection(document.id)
+                                } else {
+                                    onOpenDocument(document.id)
+                                }
+                            },
+                            onLongClick = { viewModel.toggleSelection(document.id) },
                             onRename = { renameTarget = document },
-                            onSharePdf = { viewModel.sharePdf(document) },
+                            onSharePdf = {
+                                pendingExport = PendingExport(
+                                    kind = PendingExportKind.SHARE,
+                                    ids = listOf(document.id)
+                                )
+                            },
                             onDelete = { deleteTarget = document }
                         )
                     }
@@ -309,6 +411,47 @@ fun LibraryScreen(
             onConfirm = { newName ->
                 viewModel.rename(target, newName)
                 renameTarget = null
+            }
+        )
+    }
+
+    // --- file size question (share / gallery), for one scan or several ---------------
+    pendingExport?.let { request ->
+        ShareQualityDialog(
+            title = when (request.kind) {
+                PendingExportKind.SHARE ->
+                    if (request.ids.size == 1) "PDF file size" else "PDF file size (${request.ids.size} scans)"
+                PendingExportKind.GALLERY -> "Gallery image size"
+            },
+            confirmLabel = when (request.kind) {
+                PendingExportKind.SHARE -> "Share"
+                PendingExportKind.GALLERY -> "Save to gallery"
+            },
+            onDismiss = { pendingExport = null },
+            onPick = { quality ->
+                pendingExport = null
+                when (request.kind) {
+                    PendingExportKind.SHARE -> viewModel.shareDocuments(request.ids, quality)
+                    PendingExportKind.GALLERY ->
+                        viewModel.saveDocumentsToGallery(request.ids, quality)
+                }
+            }
+        )
+    }
+
+    if (showDeleteSelected) {
+        AlertDialog(
+            onDismissRequest = { showDeleteSelected = false },
+            title = { Text("Delete ${selectedIds.size} scan(s)?") },
+            text = { Text("They will be removed from this device. This can't be undone.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    showDeleteSelected = false
+                    viewModel.deleteSelected()
+                }) { Text("Delete") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDeleteSelected = false }) { Text("Cancel") }
             }
         )
     }
@@ -360,7 +503,10 @@ fun LibraryScreen(
 @Composable
 private fun DocumentRow(
     document: DocumentEntity,
+    selectionMode: Boolean,
+    selected: Boolean,
     onClick: () -> Unit,
+    onLongClick: () -> Unit,
     onRename: () -> Unit,
     onSharePdf: () -> Unit,
     onDelete: () -> Unit
@@ -368,10 +514,16 @@ private fun DocumentRow(
     var menuOpen by remember { mutableStateOf(false) }
 
     Surface(
-        onClick = onClick,
         shape = RoundedCornerShape(16.dp),
-        tonalElevation = 1.dp,
-        modifier = Modifier.fillMaxWidth()
+        tonalElevation = if (selected) 4.dp else 1.dp,
+        color = if (selected) {
+            MaterialTheme.colorScheme.secondaryContainer
+        } else {
+            MaterialTheme.colorScheme.surface
+        },
+        modifier = Modifier
+            .fillMaxWidth()
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
     ) {
         Row(
             modifier = Modifier.padding(10.dp),
@@ -412,7 +564,31 @@ private fun DocumentRow(
                 }
             }
 
-            Box {
+            if (selectionMode) {
+                // A tick, not a checkbox: tapping anywhere on the row toggles it.
+                Box(
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(CircleShape)
+                        .background(
+                            if (selected) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.surfaceVariant
+                            }
+                        ),
+                    contentAlignment = Alignment.Center
+                ) {
+                    if (selected) {
+                        Icon(
+                            Icons.Filled.Check,
+                            contentDescription = "Selected",
+                            tint = MaterialTheme.colorScheme.onPrimary,
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
+                }
+            } else Box {
                 IconButton(onClick = { menuOpen = true }) {
                     Icon(Icons.Filled.MoreVert, contentDescription = "More options")
                 }
@@ -555,3 +731,8 @@ internal fun RenameDialog(
         }
     )
 }
+
+/** What the size question is for, and which scans it applies to. */
+private data class PendingExport(val kind: PendingExportKind, val ids: List<String>)
+
+private enum class PendingExportKind { SHARE, GALLERY }

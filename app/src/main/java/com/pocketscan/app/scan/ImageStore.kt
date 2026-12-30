@@ -32,9 +32,9 @@ class ImageStore(private val context: Context) {
     fun saveThumbnail(documentId: String, bitmap: Bitmap): String =
         write(File(documentDir(documentId), "thumb.jpg"), bitmap)
 
-    private fun write(file: File, bitmap: Bitmap): String {
+    private fun write(file: File, bitmap: Bitmap, jpegQuality: Int = 92): String {
         FileOutputStream(file).use { out ->
-            bitmap.compress(Bitmap.CompressFormat.JPEG, 92, out)
+            bitmap.compress(Bitmap.CompressFormat.JPEG, jpegQuality.coerceIn(30, 100), out)
         }
         return file.absolutePath
     }
@@ -49,12 +49,13 @@ class ImageStore(private val context: Context) {
         directory: File,
         fileName: String,
         bitmap: Bitmap,
-        ocrText: String
+        ocrText: String,
+        jpegQuality: Int = 92
     ): File {
         if (!directory.exists()) directory.mkdirs()
         val file = File(directory, fileName)
         FileOutputStream(file).use { out ->
-            bitmap.compress(Bitmap.CompressFormat.JPEG, 92, out)
+            bitmap.compress(Bitmap.CompressFormat.JPEG, jpegQuality.coerceIn(30, 100), out)
         }
 
         if (ocrText.isNotBlank()) {

@@ -153,6 +153,26 @@ over each page.
 1. Go back to the library, tap the 🔍 icon, type a word that appeared in any page.
 2. You'll get a **"Pages containing 'word'"** section listing the exact page and document.
 
+**Save a scan into the phone's gallery:**
+1. Open a scan → **⋮** → **Save pages to gallery (JPG)**.
+2. Pick **Good / Best / Excellent** and confirm. The pages appear in Photos under
+   **Pictures/PocketScan** (on Android 10+ no permission is asked; on 7–9 allow storage once).
+
+**Share several scans at the same time:**
+1. In the library, **press and hold** a scan — it becomes selected and a bar appears at the
+   bottom. Tap other scans to add them (top bar has Select all).
+2. Tap **Share**, choose the file size (**Good** = smallest, **Excellent** = sharpest), and the
+   share sheet gets one PDF per scan. **Gallery** saves them as JPGs instead, **Delete** removes
+   them.
+
+**Add your signature (or a stamp) to a page:**
+1. Open a scan → **⋮** → **Stamp or signature** → pick the page.
+2. Tap **Add signature** (or **Add stamp**) → **From gallery** / **Take photo**. Photograph the
+   signature on plain paper, in good light. The paper disappears and only the ink remains; the
+   mark is saved under the strip at the bottom, so from now on it is one tap away on any page.
+3. Drag it into place, pinch to resize/rotate (the small buttons do the same in steps), then tap
+   the tick. The mark is baked into the page image; long-press a saved mark to delete it.
+
 **Fix a word OCR got wrong (and prove the document really changed):**
 1. Document screen → **Text** (the OCR button). Each page has its own text box.
 2. Tap into the box, correct a word — e.g. change `1O,000` to `10,000`. Pause for a second;

@@ -6,6 +6,9 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -62,6 +65,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -71,12 +75,16 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.launch
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.pocketscan.app.data.db.PageEntity
 import com.pocketscan.app.ui.components.FileImage
 import com.pocketscan.app.ui.components.ScanSourceSheet
 import com.pocketscan.app.ui.containerFactory
 import com.pocketscan.app.ui.library.RenameDialog
+import com.pocketscan.app.ui.share.ShareQualityDialog
+import com.pocketscan.app.scan.ShareQuality
+import com.pocketscan.app.util.GallerySaver
 import com.pocketscan.app.util.formatDateTime
 
 @Composable
@@ -85,7 +93,8 @@ fun DocumentScreen(
     onBack: () -> Unit,
     onEditPage: (String) -> Unit,
     onExtractText: () -> Unit,
-    onAddFromCamera: () -> Unit
+    onAddFromCamera: () -> Unit,
+    onOpenStamp: (String) -> Unit = {}
 ) {
     val viewModel: DocumentViewModel = viewModel(
         key = "document-$documentId",
@@ -103,12 +112,41 @@ fun DocumentScreen(
     val pages by viewModel.pages.collectAsStateWithLifecycle()
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
 
+    val snackbarHostState = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
+
     var showSourceSheet by remember { mutableStateOf(false) }
     var showRename by remember { mutableStateOf(false) }
     var showDelete by remember { mutableStateOf(false) }
     var menuOpen by remember { mutableStateOf(false) }
+    var showStampPages by remember { mutableStateOf(false) }
+    // Which export is waiting for the Good / Best / Excellent answer.
+    var pendingExport by remember { mutableStateOf<PendingExport?>(null) }
+    // Android 9 and older need WRITE_EXTERNAL_STORAGE before the gallery insert.
+    var pendingGalleryQuality by remember { mutableStateOf<ShareQuality?>(null) }
 
-    val snackbarHostState = remember { SnackbarHostState() }
+    val galleryPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        val quality = pendingGalleryQuality
+        pendingGalleryQuality = null
+        if (granted && quality != null) {
+            viewModel.saveToGallery(quality)
+        } else {
+            scope.launch {
+                snackbarHostState.showSnackbar("Storage permission is needed to save to the gallery")
+            }
+        }
+    }
+
+    fun saveToGallery(quality: ShareQuality) {
+        if (GallerySaver.needsPermission) {
+            pendingGalleryQuality = quality
+            galleryPermissionLauncher.launch(android.Manifest.permission.WRITE_EXTERNAL_STORAGE)
+        } else {
+            viewModel.saveToGallery(quality)
+        }
+    }
 
     val galleryLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickMultipleVisualMedia(30)
@@ -153,7 +191,7 @@ fun DocumentScreen(
                     }
                 },
                 actions = {
-                    IconButton(onClick = { viewModel.exportSearchablePdf() }) {
+                    IconButton(onClick = { pendingExport = PendingExport.PDF }) {
                         Icon(Icons.Filled.Share, contentDescription = "Share searchable PDF")
                     }
                     Box {
@@ -174,7 +212,7 @@ fun DocumentScreen(
                                 leadingIcon = { Icon(Icons.Filled.PictureAsPdf, contentDescription = null) },
                                 onClick = {
                                     menuOpen = false
-                                    viewModel.exportSearchablePdf()
+                                    pendingExport = PendingExport.PDF
                                 }
                             )
                             DropdownMenuItem(
@@ -182,7 +220,23 @@ fun DocumentScreen(
                                 leadingIcon = { Icon(Icons.Filled.PhotoLibrary, contentDescription = null) },
                                 onClick = {
                                     menuOpen = false
-                                    viewModel.exportSearchableImages()
+                                    pendingExport = PendingExport.IMAGES
+                                }
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Save pages to gallery (JPG)") },
+                                leadingIcon = { Icon(Icons.Filled.PhotoLibrary, contentDescription = null) },
+                                onClick = {
+                                    menuOpen = false
+                                    pendingExport = PendingExport.GALLERY
+                                }
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Stamp or signature") },
+                                leadingIcon = { Icon(Icons.Filled.Edit, contentDescription = null) },
+                                onClick = {
+                                    menuOpen = false
+                                    showStampPages = true
                                 }
                             )
                             DropdownMenuItem(
@@ -225,7 +279,7 @@ fun DocumentScreen(
                         Text("Add")
                     }
                     OutlinedButton(
-                        onClick = { viewModel.exportSearchablePdf() },
+                        onClick = { pendingExport = PendingExport.PDF },
                         modifier = Modifier.weight(1f),
                         enabled = pages.isNotEmpty()
                     ) {
@@ -337,6 +391,68 @@ fun DocumentScreen(
             onConfirm = { newName ->
                 viewModel.rename(newName)
                 showRename = false
+            }
+        )
+    }
+
+    // --- file size question, asked before anything leaves the app -------------------
+    pendingExport?.let { target ->
+        ShareQualityDialog(
+            title = when (target) {
+                PendingExport.PDF -> "PDF file size"
+                PendingExport.IMAGES -> "JPG file size"
+                PendingExport.GALLERY -> "Gallery image size"
+            },
+            confirmLabel = if (target == PendingExport.GALLERY) "Save to gallery" else "Share",
+            onDismiss = { pendingExport = null },
+            onPick = { quality ->
+                pendingExport = null
+                when (target) {
+                    PendingExport.PDF -> viewModel.exportSearchablePdf(quality)
+                    PendingExport.IMAGES -> viewModel.exportSearchableImages(quality)
+                    PendingExport.GALLERY -> saveToGallery(quality)
+                }
+            }
+        )
+    }
+
+    // --- which page gets the stamp --------------------------------------------------
+    if (showStampPages) {
+        AlertDialog(
+            onDismissRequest = { showStampPages = false },
+            title = { Text("Add stamp or signature to…") },
+            text = {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(260.dp)
+                        .verticalScroll(rememberScrollState())
+                ) {
+                    pages.forEachIndexed { index, page ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    showStampPages = false
+                                    onOpenStamp(page.id)
+                                }
+                                .padding(vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            FileImage(
+                                path = page.displayPath,
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .clip(RoundedCornerShape(6.dp))
+                            )
+                            Spacer(Modifier.width(12.dp))
+                            Text("Page ${index + 1}")
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showStampPages = false }) { Text("Cancel") }
             }
         )
     }
@@ -476,3 +592,6 @@ private fun PageCard(
         }
     }
 }
+
+/** Which output the size question is for. */
+private enum class PendingExport { PDF, IMAGES, GALLERY }

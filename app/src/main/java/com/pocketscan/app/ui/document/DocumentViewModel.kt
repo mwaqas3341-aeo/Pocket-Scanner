@@ -8,6 +8,8 @@ import com.pocketscan.app.data.DocumentRepository
 import com.pocketscan.app.data.db.DocumentEntity
 import com.pocketscan.app.data.db.PageEntity
 import com.pocketscan.app.ocr.OcrEngine
+import com.pocketscan.app.scan.ShareQuality
+import com.pocketscan.app.util.GallerySaver
 import com.pocketscan.app.util.ImageUtils
 import com.pocketscan.app.util.ShareUtils
 import kotlinx.coroutines.Dispatchers
@@ -82,12 +84,12 @@ class DocumentViewModel(
      * Builds a PDF with an invisible text layer, so every page stays searchable
      * (Ctrl+F, Acrobat, Drive preview, Spotlight).
      */
-    fun exportSearchablePdf() {
+    fun exportSearchablePdf(quality: ShareQuality = ShareQuality.EXCELLENT) {
         if (_uiState.value.busy) return
         viewModelScope.launch {
             _uiState.value = UiState(busy = true, status = "Preparing pages…")
             try {
-                val file = repository.exportSearchablePdf(documentId, ocrEngine) { progress ->
+                val file = repository.exportSearchablePdf(documentId, ocrEngine, quality) { progress ->
                     _uiState.value = UiState(busy = true, status = progress.label)
                 }
                 _uiState.value = when {
@@ -107,12 +109,12 @@ class DocumentViewModel(
      * Exports every page as a JPG with its OCR text embedded in the file metadata,
      * plus `.txt` sidecars, then opens the share sheet (Drive, Files, email…).
      */
-    fun exportSearchableImages() {
+    fun exportSearchableImages(quality: ShareQuality = ShareQuality.EXCELLENT) {
         if (_uiState.value.busy) return
         viewModelScope.launch {
             _uiState.value = UiState(busy = true, status = "Preparing pages…")
             try {
-                val export = repository.exportSearchableImages(documentId, ocrEngine) { progress ->
+                val export = repository.exportSearchableImages(documentId, ocrEngine, quality) { progress ->
                     _uiState.value = UiState(busy = true, status = progress.label)
                 }
                 if (export == null || export.images.isEmpty()) {
@@ -135,6 +137,46 @@ class DocumentViewModel(
                 )
             } catch (t: Throwable) {
                 _uiState.value = UiState(message = "Couldn't export the images: ${t.friendly()}")
+            }
+        }
+    }
+
+    /**
+     * Copies every page into the phone's gallery (Pictures/PocketScan) at the chosen size.
+     * On Android 9 and older the screen asks for WRITE_EXTERNAL_STORAGE first.
+     */
+    fun saveToGallery(quality: ShareQuality = ShareQuality.BEST) {
+        if (_uiState.value.busy) return
+        viewModelScope.launch {
+            _uiState.value = UiState(busy = true, status = "Preparing pages…")
+            try {
+                val staged = repository.stageGalleryPages(documentId, quality, ocrEngine) { progress ->
+                    _uiState.value = UiState(busy = true, status = progress.label)
+                }
+                if (staged.isEmpty()) {
+                    _uiState.value = UiState(message = "Nothing to save yet")
+                    return@launch
+                }
+                var saved = 0
+                withContext(Dispatchers.IO) {
+                    staged.forEach { page ->
+                        if (GallerySaver.saveFile(context, page.file, page.displayName) != null) {
+                            saved++
+                        }
+                    }
+                }
+                _uiState.value = UiState(
+                    message = if (saved == staged.size) {
+                        "Saved $saved page(s) to Pictures/PocketScan"
+                    } else {
+                        "Saved $saved of ${staged.size} page(s) to Pictures/PocketScan"
+                    }
+                )
+            } catch (t: Throwable) {
+                _uiState.value = UiState(
+                    message = "Couldn't save to the gallery: " +
+                        (t.message?.takeIf { it.isNotBlank() } ?: t.javaClass.simpleName)
+                )
             }
         }
     }

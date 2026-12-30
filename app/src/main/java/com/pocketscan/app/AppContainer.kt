@@ -8,6 +8,7 @@ import com.pocketscan.app.ocr.OcrEngine
 import com.pocketscan.app.scan.DocumentProcessor
 import com.pocketscan.app.scan.ImageStore
 import com.pocketscan.app.scan.PdfExporter
+import com.pocketscan.app.stamp.StampStore
 
 /**
  * Hand-rolled DI container — small enough that Hilt would be overkill.
@@ -23,6 +24,9 @@ class AppContainer(val context: Context) {
     val database: AppDatabase by lazy { AppDatabase.get(appContext) }
 
     val ocrEngine: OcrEngine by lazy { MlKitOcrEngine() }
+
+    /** Saved stamps and signatures (files, not rows — no schema change needed). */
+    val stampStore: StampStore by lazy { StampStore(appContext) }
 
     val repository: DocumentRepository by lazy {
         DocumentRepository(

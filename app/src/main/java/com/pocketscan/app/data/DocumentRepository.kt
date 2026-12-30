@@ -15,6 +15,9 @@ import com.pocketscan.app.scan.NormQuad
 import com.pocketscan.app.scan.PdfExporter
 import com.pocketscan.app.scan.PdfPage
 import com.pocketscan.app.scan.ScanFilter
+import com.pocketscan.app.scan.ShareQuality
+import com.pocketscan.app.stamp.StampPlacement
+import com.pocketscan.app.stamp.StampRenderer
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.withContext
@@ -240,6 +243,10 @@ class DocumentRepository(
         dao.getPages(documentId)
     }
 
+    suspend fun page(pageId: String): PageEntity? = withContext(Dispatchers.IO) {
+        dao.getPage(pageId)
+    }
+
     suspend fun loadPageBitmap(page: PageEntity, maxDimension: Int = 0): Bitmap? =
         withContext(Dispatchers.IO) { imageStore.loadBitmap(page.displayPath, maxDimension) }
 
@@ -377,6 +384,7 @@ class DocumentRepository(
     suspend fun exportSearchablePdf(
         documentId: String,
         engine: OcrEngine,
+        quality: ShareQuality = ShareQuality.EXCELLENT,
         onProgress: (OcrProgress) -> Unit = {}
     ): File? = withContext(Dispatchers.Default) {
         val document = dao.getDocument(documentId) ?: return@withContext null
@@ -388,13 +396,20 @@ class DocumentRepository(
             onProgress(
                 OcrProgress(index + 1, pages.size, "Reading page ${index + 1} of ${pages.size}…")
             )
-            val bitmap = imageStore.loadBitmap(
+            // OCR always reads the full-resolution page (better text), while the picture that
+            // gets embedded follows the size the user picked — that is what changes the file size.
+            val ocrBitmap = imageStore.loadBitmap(
                 page.displayPath,
                 DocumentProcessor.MAX_OUTPUT_DIMENSION
             ) ?: return@forEachIndexed
-            val decoded = ensurePageOcr(page, bitmap, engine)
+            val decoded = ensurePageOcr(page, ocrBitmap, engine)
+            val drawBitmap = if (quality.maxDimension < DocumentProcessor.MAX_OUTPUT_DIMENSION) {
+                imageStore.loadBitmap(page.displayPath, quality.maxDimension) ?: ocrBitmap
+            } else {
+                ocrBitmap
+            }
             pdfPages += PdfPage(
-                bitmap = bitmap,
+                bitmap = drawBitmap,
                 words = decoded.words,
                 sourceWidth = decoded.width,
                 sourceHeight = decoded.height,
@@ -420,6 +435,7 @@ class DocumentRepository(
     suspend fun exportSearchableImages(
         documentId: String,
         engine: OcrEngine,
+        quality: ShareQuality = ShareQuality.EXCELLENT,
         onProgress: (OcrProgress) -> Unit = {}
     ): ImageExport? = withContext(Dispatchers.Default) {
         val document = dao.getDocument(documentId) ?: return@withContext null
@@ -447,8 +463,18 @@ class DocumentRepository(
             images += imageStore.writeSearchableJpeg(
                 directory = folder,
                 fileName = "${baseName}_p$number.jpg",
-                bitmap = bitmap,
-                ocrText = pageText
+                bitmap = if (quality.maxDimension < DocumentProcessor.MAX_OUTPUT_DIMENSION) {
+                    Bitmap.createScaledBitmap(
+                        bitmap,
+                        (bitmap.width * minOf(1f, quality.maxDimension.toFloat() / maxOf(bitmap.width, bitmap.height))).toInt().coerceAtLeast(1),
+                        (bitmap.height * minOf(1f, quality.maxDimension.toFloat() / maxOf(bitmap.width, bitmap.height))).toInt().coerceAtLeast(1),
+                        true
+                    )
+                } else {
+                    bitmap
+                },
+                ocrText = pageText,
+                jpegQuality = quality.jpegQuality
             )
             if (pageText.isNotBlank()) {
                 File(folder, "${baseName}_p$number.txt").writeText(pageText)
@@ -464,6 +490,91 @@ class DocumentRepository(
 
         refreshDocumentText(documentId)
         ImageExport(images = images, textFile = textFile, folder = folder)
+    }
+
+    /** One page ready to be copied into the phone's gallery. */
+    data class GalleryPage(val file: File, val displayName: String)
+
+    /**
+     * Renders every page as a JPG at the chosen size, ready for the gallery.
+     *
+     * Files are written to a staging folder (with the OCR text in their EXIF, so gallery
+     * copies stay searchable) and the caller copies the bytes into MediaStore — keeping the
+     * storage code out of the repository.
+     */
+    suspend fun stageGalleryPages(
+        documentId: String,
+        quality: ShareQuality,
+        engine: OcrEngine? = null,
+        onProgress: (OcrProgress) -> Unit = {}
+    ): List<GalleryPage> = withContext(Dispatchers.Default) {
+        val document = dao.getDocument(documentId) ?: return@withContext emptyList()
+        val pages = dao.getPages(documentId)
+        if (pages.isEmpty()) return@withContext emptyList()
+
+        val folder = imageStore.createExportFolder("gallery-${document.id.take(8)}")
+        val baseName = sanitize(document.name)
+        val staged = ArrayList<GalleryPage>(pages.size)
+
+        pages.forEachIndexed { index, page ->
+            onProgress(
+                OcrProgress(index + 1, pages.size, "Preparing page ${index + 1} of ${pages.size}…")
+            )
+            val bitmap = imageStore.loadBitmap(page.displayPath, quality.maxDimension)
+                ?: return@forEachIndexed
+            val text = if (engine != null) {
+                // Gallery copies keep their text in the EXIF, so they stay searchable outside
+                // the app (Photos search, Spotlight, Windows Search).
+                runCatching { ensurePageOcr(page, bitmap, engine) }
+                dao.getPage(page.id)?.ocrText.orEmpty()
+            } else {
+                ""
+            }
+            val number = (index + 1).toString().padStart(2, '0')
+            val file = imageStore.writeSearchableJpeg(
+                directory = folder,
+                fileName = "${baseName}_$number.jpg",
+                bitmap = bitmap,
+                ocrText = text,
+                jpegQuality = quality.jpegQuality
+            )
+            staged += GalleryPage(file, "${baseName}_$number.jpg")
+        }
+        staged
+    }
+
+    /**
+     * Flattens a saved stamp or signature onto a page.
+     *
+     * The page's *processed* image is replaced (the original capture is left untouched, so a
+     * re-crop is still possible) and the cached OCR is cleared: the picture changed, so the old
+     * word boxes no longer describe it. Text is regenerated the next time it is needed.
+     */
+    suspend fun applyStamp(
+        pageId: String,
+        stampPath: String,
+        placement: StampPlacement
+    ): Boolean = withContext(Dispatchers.Default) {
+        val page = dao.getPage(pageId) ?: return@withContext false
+        val pageBitmap = imageStore.loadBitmap(page.displayPath, 0) ?: return@withContext false
+        val stampBitmap = runCatching {
+            android.graphics.BitmapFactory.decodeFile(stampPath)
+        }.getOrNull() ?: return@withContext false
+
+        val flattened = StampRenderer.flatten(pageBitmap, stampBitmap, StampRenderer.clamp(placement))
+        val newPath = imageStore.saveProcessed(page.documentId, page.id, flattened)
+
+        dao.upsertPage(
+            page.copy(
+                processedPath = newPath,
+                ocrText = null,
+                ocrWords = null,
+                ocrSourcePath = null
+            )
+        )
+        refreshDocumentText(page.documentId)
+        refreshMeta(page.documentId)
+        true
     }
 
     suspend fun saveTextFile(documentId: String, text: String): File? =

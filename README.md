@@ -44,6 +44,29 @@ button.
 
 <img src="docs/ocr-editable-text.png" width="330" alt="Editable extracted text screen">
 
+## Stamps and signatures without the paper
+
+A photographed signature arrives with its sheet of paper attached. **Add signature** (or
+**Add stamp**) runs it through `StampPreparer`, which works the background out instead of
+assuming it:
+
+1. the outer ring of the photo is sampled to learn "what the paper looks like here" (white
+   sheet, beige envelope and grey desk all work);
+2. each pixel is compared with that colour — close ⇒ fully transparent, far ⇒ fully opaque,
+   in-between ⇒ faded, which keeps letter edges smooth;
+3. signatures *also* keep anything markedly darker than the paper, and stamps *also* keep
+   anything markedly more colourful (a faded red seal is closer to white than to a dark line);
+4. the empty margin is trimmed away, so the mark sits exactly where it is dropped.
+
+What is stored is a PNG with real transparency (`filesDir/stamps/…` plus a small index file —
+no database schema change, so upgrading can't wipe it), reusable on any page of any scan.
+
+Placement is resolution-independent: the mark's position, size and rotation are fractions of
+the page (`StampPlacement`), and the preview on screen is drawn with *the same matrix* used to
+flatten it into the full-resolution page — so the preview cannot drift from the result. Adding
+a mark replaces the page's processed image, keeps the original capture (re-crop still possible)
+and clears that page's cached OCR, because the picture changed.
+
 *Why edits drop the word boxes:* the boxes describe where the recogniser saw each word in the
 image; a corrected sentence has different words in a different order, so keeping the old boxes
 would put the **old** text in the PDF's text layer. Untouched pages keep their precise layer —
@@ -72,9 +95,13 @@ only edited pages fall back to line layout.
 | **Searchable JPG** | Per-page export with text in EXIF + `.txt` sidecars, shared straight into Drive/Files/email |
 | **OCR** | ML Kit on-device (offline, no key, no per-scan cost), per-page cache, progress UI, re-run |
 | **Editable OCR text** | One text field per page; edits save themselves (debounced) into the page and the document, so search, the PDF text layer and exports all use the corrected wording |
+| **Save to gallery** | "Save pages to gallery (JPG)" writes every page into **Pictures/PocketScan**, visible in Google Photos and any file manager — with the OCR text in the EXIF, so gallery copies stay searchable. Android 10+ needs no permission; 7–9 asks once |
+| **Multi-select** | Long-press any scan in the library to start selecting; tap to add more; then Share / Gallery / Delete from the bottom bar, with Select-all in the top bar |
+| **File size choice** | Every share and gallery save asks **Good / Best / Excellent** first: 1200 px JPEG 60, 1800 px JPEG 80, or 2800 px JPEG 94. The same three steps apply to PDFs (the embedded page bitmap is what shrinks) and to JPGs |
+| **Stamps & signatures** | Keep a library of marks made from your own photos: **Add stamp** / **Add signature** → gallery or camera → the paper background is removed automatically → saved in the app → drag and pinch it onto any page. Long-press a mark to delete it |
 | **Library** | Search across document names, aggregate text **and individual pages** |
 | **Update check wording** | One voice: "Checking for updates from the developer…", then a plain result ("You're up to date", "An update is available: version X"), with the raw endpoint lines kept below under *Connection details* for troubleshooting |
-| **Tests** | JVM unit tests for the quad codec and the OCR word-box codec (`app/src/test`) |
+| **Tests** | 29 JVM unit tests: quad codec, OCR word-box codec, adjustments, version compare, update checker, share-quality ladder (`app/src/test`) |
 | **Updates** | App checks GitHub Releases on launch **and on every return to the foreground**, offers **Update now / Later**, downloads the APK in-app and opens the installer (browser fallback); "Later" remembers that version |
 | **CI/CD** | GitHub Actions: every push builds + tests, every `v*` tag publishes a signed APK release |
 | **Storage** | App-private (`filesDir/documents/<docId>/`); the only network call is the update check |

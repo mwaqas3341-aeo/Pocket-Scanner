@@ -23,6 +23,7 @@ import com.pocketscan.app.ui.crop.CropFilterScreen
 import com.pocketscan.app.ui.document.DocumentScreen
 import com.pocketscan.app.ui.library.LibraryScreen
 import com.pocketscan.app.ui.ocr.OcrScreen
+import com.pocketscan.app.ui.stamp.StampScreen
 import com.pocketscan.app.ui.update.UpdateAvailableDialog
 import com.pocketscan.app.ui.update.UpdateCheckDialog
 import com.pocketscan.app.update.UpdateViewModel
@@ -33,6 +34,7 @@ object Routes {
     const val DOCUMENT = "document/{docId}"
     const val CROP = "crop/{pageId}?docId={docId}&chain={chain}"
     const val OCR = "ocr/{docId}"
+    const val STAMP = "stamp/{pageId}?docId={docId}"
 
     fun capture(documentId: String? = null): String =
         if (documentId == null) "capture" else "capture?docId=$documentId"
@@ -43,6 +45,9 @@ object Routes {
         "crop/$pageId?docId=${documentId.orEmpty()}&chain=$chain"
 
     fun ocr(documentId: String): String = "ocr/$documentId"
+
+    fun stamp(pageId: String, documentId: String): String =
+        "stamp/$pageId?docId=$documentId"
 }
 
 @Composable
@@ -123,7 +128,27 @@ fun PocketScanNavHost() {
                     onBack = { navController.popBackStack() },
                     onEditPage = { pageId -> navController.navigate(Routes.crop(pageId, documentId)) },
                     onExtractText = { navController.navigate(Routes.ocr(documentId)) },
-                    onAddFromCamera = { navController.navigate(Routes.capture(documentId)) }
+                    onAddFromCamera = { navController.navigate(Routes.capture(documentId)) },
+                    onOpenStamp = { pageId ->
+                        navController.navigate(Routes.stamp(pageId, documentId))
+                    }
+                )
+            }
+
+            composable(
+                route = Routes.STAMP,
+                arguments = listOf(
+                    navArgument("pageId") { type = NavType.StringType },
+                    navArgument("docId") {
+                        type = NavType.StringType
+                        nullable = true
+                        defaultValue = null
+                    }
+                )
+            ) { entry ->
+                StampScreen(
+                    pageId = entry.arguments?.getString("pageId").orEmpty(),
+                    onBack = { navController.popBackStack() }
                 )
             }
 

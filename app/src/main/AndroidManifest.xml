@@ -4,6 +4,10 @@
     <uses-permission android:name="android.permission.CAMERA" />
     <!-- only used to check GitHub for a newer release and download its APK -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Saving to the gallery on Android 7-9; Android 10+ uses MediaStore and needs nothing. -->
+    <uses-permission
+        android:name="android.permission.WRITE_EXTERNAL_STORAGE"
+        android:maxSdkVersion="28" />
     <!-- lets the in-app updater hand a downloaded release APK to the system installer -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
