@@ -11,3 +11,9 @@ local.properties
 /app/build
 /app/schemas
 *.hprof
+
+# signing material — never commit this
+/keystore
+*.jks
+*.keystore
+release.jks.b64

@@ -28,6 +28,7 @@ import androidx.compose.material.icons.filled.DocumentScanner
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PictureAsPdf
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.outlined.DocumentScanner
 import androidx.compose.material3.AlertDialog
@@ -72,7 +73,8 @@ import com.pocketscan.app.util.formatDate
 @Composable
 fun LibraryScreen(
     onOpenDocument: (String) -> Unit,
-    onNewScan: () -> Unit
+    onNewScan: () -> Unit,
+    onCheckForUpdates: () -> Unit = {}
 ) {
     val viewModel: LibraryViewModel = viewModel(
         factory = containerFactory<LibraryViewModel> { container ->
@@ -87,6 +89,7 @@ fun LibraryScreen(
 
     var searchQuery by remember { mutableStateOf("") }
     var showSourceSheet by remember { mutableStateOf(false) }
+    var appMenuOpen by remember { mutableStateOf(false) }
     var renameTarget by remember { mutableStateOf<DocumentEntity?>(null) }
     var deleteTarget by remember { mutableStateOf<DocumentEntity?>(null) }
 
@@ -150,6 +153,26 @@ fun LibraryScreen(
                     actions = {
                         IconButton(onClick = { viewModel.setSearchActive(true) }) {
                             Icon(Icons.Filled.Search, contentDescription = "Search")
+                        }
+                        Box {
+                            IconButton(onClick = { appMenuOpen = true }) {
+                                Icon(Icons.Filled.MoreVert, contentDescription = "More")
+                            }
+                            DropdownMenu(
+                                expanded = appMenuOpen,
+                                onDismissRequest = { appMenuOpen = false }
+                            ) {
+                                DropdownMenuItem(
+                                    text = { Text("Check for updates") },
+                                    leadingIcon = {
+                                        Icon(Icons.Filled.Refresh, contentDescription = null)
+                                    },
+                                    onClick = {
+                                        appMenuOpen = false
+                                        onCheckForUpdates()
+                                    }
+                                )
+                            }
                         }
                     }
                 )

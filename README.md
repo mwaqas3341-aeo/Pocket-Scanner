@@ -40,9 +40,35 @@ automatically invalidates and refreshes its text instead of showing stale result
 | **OCR** | ML Kit on-device (offline, no key, no per-scan cost), per-page cache, progress UI, re-run |
 | **Library** | Search across document names, aggregate text **and individual pages** |
 | **Tests** | JVM unit tests for the quad codec and the OCR word-box codec (`app/src/test`) |
-| **Storage** | App-private (`filesDir/documents/<docId>/`), no network code in the app |
+| **Updates** | App checks GitHub Releases itself and offers **Update now / Later**; "Later" remembers that version |
+| **CI/CD** | GitHub Actions: every push builds + tests, every `v*` tag publishes a signed APK release |
+| **Storage** | App-private (`filesDir/documents/<docId>/`); the only network call is the update check |
 
 Not included: cloud sync API, handwriting/Urdu script, watermarks, folders.
+
+---
+
+## Distribution & in-app updates
+
+The APK ships through **GitHub Releases**, and the app updates itself:
+
+```
+git tag v1.0.1 && git push origin v1.0.1
+        ↓  GitHub Actions builds a signed APK and publishes the release
+        ↓  installed apps poll api.github.com on launch (max once per 6 h)
+        ↓  "Update available — [Update now] [Later]"
+```
+
+* **Update now** → browser downloads the APK → Android installs in place (scans are kept).
+* **Later** → that version is remembered; the dialog only returns for a *newer* release.
+* Manual check: **library ⋮ → Check for updates**.
+
+Setup (signing key + 4 GitHub secrets) is a one-time, 5-minute job:
+see **[RELEASING.md](RELEASING.md)**.
+
+> Signing note: every release must use the same keystore or phones reject the update
+> ("App not installed"). If you installed a *debug* build from Android Studio, uninstall it once
+> before installing a release APK.
 
 ---
 
@@ -108,7 +134,8 @@ app/src/main/java/com/pocketscan/app/
 │   ├── components/             shared image view, "add pages" sheet
 │   └── theme/                  Material 3 theme
 └── util/                       EXIF-safe image loading, sharing, date formatting
-app/src/test/java/…             JVM unit tests for the codecs
+app/src/test/java/…             JVM unit tests for the codecs and version compare
+.github/workflows/              ci.yml (build+test) and release.yml (signed APK release)
 ```
 
 ## Pipeline
@@ -201,8 +228,10 @@ interface, with local ZIP export as the offline fallback.
 
 ## Permissions & privacy
 
-* `CAMERA` only. Gallery import uses the Photo Picker, which requires no permission.
-* Every image, PDF and OCR string stays in app-private storage. The app contains no network code.
+* `CAMERA` for scanning; `INTERNET` **only** for the update check against `api.github.com`.
+* Gallery import uses the Photo Picker, which requires no permission.
+* Every image, PDF and OCR string stays in app-private storage. Nothing is uploaded anywhere —
+  the update check is a public, unauthenticated GET that sends no account or personal data.
 * Backup rules exclude captured documents from cloud backup by default.
 
 ## Release checklist
