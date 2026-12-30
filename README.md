@@ -36,8 +36,8 @@ automatically invalidates and refreshes its text instead of showing stale result
 | **Import** | Android Photo Picker (no storage permission needed), multi-select up to 30 images, EXIF rotation honoured |
 | **Auto edge detection** | Sobel-gradient corner finder that scores every threshold's candidate by border brightness-step + area (so it locks onto the *paper*, not the text block), plus convexity and area sanity checks; falls back to the full frame |
 | **Crop / perspective correction** | 4-point homography (`Matrix.setPolyToPoly`) — turns a keystoned photo into a flat rectangle |
-| **Manual crop UI** | Draggable corner handles, dimmed outside area, rule-of-thirds guides |
-| **Filters** | Original, Auto (per-channel histogram stretch), Magic (auto + saturation), Grayscale, B&W (Otsu threshold with a soft transition band) |
+| **Manual crop UI** | CamScanner-style **eight handles**: the four corners move independently, and a dot on the middle of each side slides that whole edge so you can shorten or widen the selection without touching corners. Plus a 3× magnifier loupe while dragging, dimmed outside area and rule-of-thirds guides |
+| **Filters** | Seven presets matching CamScanner — Original, Auto, **Lighten**, **Magic Color**, Gray, B&W, **B&W 2** — presented as a strip of **live swatches of your own page with the preset name written on each card**. Filters run *after* the perspective crop, so only pixels inside the four corners are ever processed or saved |
 | **Rotation** | 90° rotate baked into the stored original |
 | **Documents** | Multi-page documents, reorder, delete pages, rename, delete document, thumbnails, per-page "text ✓" badge |
 | **Searchable PDF** | Image + invisible text layer, built from per-word OCR boxes (`PdfPage` in `PdfExporter`) |
@@ -49,6 +49,15 @@ automatically invalidates and refreshes its text instead of showing stale result
 | **CI/CD** | GitHub Actions: every push builds + tests, every `v*` tag publishes a signed APK release |
 | **Storage** | App-private (`filesDir/documents/<docId>/`); the only network call is the update check |
 
+
+### The crop & filter screen
+
+![Crop and filter screen](docs/crop-filter-ui.png)
+
+*Eight handles on the page (four corners + four side dots), a 3× loupe pinned to the opposite corner
+while you drag, and the filter strip showing each preset applied to your own cropped page with its
+name on the card. (Rendered from the same synthetic capture and the same detector maths the app
+runs — see `tools/`.)*
 
 ### Auto-crop accuracy
 

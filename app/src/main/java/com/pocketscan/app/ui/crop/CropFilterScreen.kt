@@ -2,6 +2,7 @@
 
 package com.pocketscan.app.ui.crop
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -17,11 +18,14 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.CropFree
 import androidx.compose.material.icons.filled.RotateRight
 import androidx.compose.material.icons.filled.RestartAlt
@@ -40,16 +44,20 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.pocketscan.app.scan.ScanFilter
+import android.graphics.Bitmap
 import com.pocketscan.app.ui.containerFactory
 
 @Composable
@@ -119,6 +127,7 @@ fun CropFilterScreen(
 
                             EditorMode.FILTER -> FilterRow(
                                 selected = state.filter,
+                                previews = state.filterPreviews,
                                 onSelect = viewModel::onFilterChange
                             )
                         }
@@ -180,10 +189,12 @@ fun CropFilterScreen(
                                 contentScale = ContentScale.Fit
                             )
                             if (state.mode == EditorMode.CROP) {
+                                val loupeSource = remember(bitmap) { bitmap.asImageBitmap() }
                                 CropOverlay(
                                     quad = state.quad,
                                     onQuadChange = viewModel::onQuadChange,
-                                    modifier = Modifier.fillMaxSize()
+                                    modifier = Modifier.fillMaxSize(),
+                                    image = loupeSource
                                 )
                             }
                         }
@@ -275,9 +286,9 @@ private fun CropControls(
     Column {
         Text(
             text = if (autoDetected) {
-                "Page edges detected — drag the corners to fine-tune"
+                "Page edges detected — drag a corner to move it, or a side dot to move that whole edge"
             } else {
-                "Drag the four corners to match the page edges"
+                "Drag the four corners, or a side dot to slide a whole edge in or out"
             },
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -307,10 +318,14 @@ private fun CropControls(
 }
 
 @Composable
-private fun FilterRow(selected: ScanFilter, onSelect: (ScanFilter) -> Unit) {
+private fun FilterRow(
+    selected: ScanFilter,
+    previews: Map<ScanFilter, Bitmap>,
+    onSelect: (ScanFilter) -> Unit
+) {
     Column {
         Text(
-            text = "Choose a look — applied to the cropped page",
+            text = "Before / after on your cropped page — nothing outside the corners is kept",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(horizontal = 24.dp)
@@ -318,13 +333,102 @@ private fun FilterRow(selected: ScanFilter, onSelect: (ScanFilter) -> Unit) {
         Spacer(Modifier.height(8.dp))
         LazyRow(
             contentPadding = PaddingValues(horizontal = 16.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            items(ScanFilter.entries) { filter ->
-                FilterChip(
+            items(ScanFilter.entries.toList(), key = { it.id }) { filter ->
+                FilterCard(
+                    filter = filter,
+                    preview = previews[filter],
                     selected = filter == selected,
-                    onClick = { onSelect(filter) },
-                    label = { Text(filter.label) }
+                    onClick = { onSelect(filter) }
+                )
+            }
+        }
+        Spacer(Modifier.height(6.dp))
+        Text(
+            text = selected.hint,
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.padding(horizontal = 24.dp)
+        )
+    }
+}
+
+/**
+ * One swatch in the filter strip: the page itself rendered through that preset, with
+ * the preset's name written across the bottom of the thumbnail (CamScanner layout).
+ */
+@Composable
+private fun FilterCard(
+    filter: ScanFilter,
+    preview: Bitmap?,
+    selected: Boolean,
+    onClick: () -> Unit
+) {
+    val accent = MaterialTheme.colorScheme.primary
+    val image = remember(preview) { preview?.asImageBitmap() }
+
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(10.dp),
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(
+            width = if (selected) 2.5.dp else 1.dp,
+            color = if (selected) accent else MaterialTheme.colorScheme.outlineVariant
+        )
+    ) {
+        Box(
+            modifier = Modifier.size(width = 76.dp, height = 96.dp)
+        ) {
+            if (image != null) {
+                Image(
+                    bitmap = image,
+                    contentDescription = filter.label,
+                    modifier = Modifier.fillMaxSize(),
+                    contentScale = ContentScale.Crop
+                )
+            } else {
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        .background(MaterialTheme.colorScheme.surfaceVariant),
+                    contentAlignment = Alignment.Center
+                ) {
+                    CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp)
+                }
+            }
+
+            // Name plate on top of the thumbnail.
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .background(
+                        if (selected) accent.copy(alpha = 0.92f) else Color.Black.copy(alpha = 0.58f)
+                    )
+                    .padding(vertical = 3.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = filter.label,
+                    color = Color.White,
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                    maxLines = 1,
+                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                )
+            }
+
+            if (selected) {
+                Icon(
+                    imageVector = Icons.Filled.CheckCircle,
+                    contentDescription = null,
+                    tint = accent,
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(3.dp)
+                        .size(16.dp)
+                        .background(Color.White, CircleShape)
                 )
             }
         }

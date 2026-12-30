@@ -13,12 +13,19 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathFillType
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import com.pocketscan.app.scan.NormQuad
+import kotlin.math.min
+import kotlin.math.roundToInt
 
 /** Screen-space conversion helpers. */
 fun NormQuad.toOffsets(size: Size): List<Offset> = listOf(
@@ -40,18 +47,39 @@ fun offsetsToQuad(points: List<Offset>, size: Size): NormQuad = NormQuad(
 )
 
 /**
- * Four draggable corner handles over the page.
- * Drag a corner to reshape the crop quad; the area outside is dimmed so the
- * page jumps out at you.
+ * Handle ids, CamScanner-style: eight circles around the selection.
+ *
+ *  * `0..3` — the four corners, each moves on its own.
+ *  * `4..7` — the midpoint of edge `id - 4` (top, right, bottom, left). Dragging one
+ *    slides the whole edge, so you shrink or grow the selection without touching
+ *    the corners one by one.
+ */
+private const val HANDLE_COUNT = 8
+private const val EDGE_INDEX_OFFSET = 4
+
+private fun List<Offset>.withEdgeMidpoints(): List<Offset> {
+    val corners = this
+    return corners + List(4) { edge ->
+        val a = corners[edge]
+        val b = corners[(edge + 1) % 4]
+        Offset((a.x + b.x) / 2f, (a.y + b.y) / 2f)
+    }
+}
+
+/**
+ * The crop editor's interactive layer: dimmed surroundings, rule-of-thirds guides,
+ * eight draggable handles and (while dragging) a magnifier loupe.
  */
 @Composable
 fun CropOverlay(
     quad: NormQuad,
     onQuadChange: (NormQuad) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    /** The page being cropped — drawn inside the loupe so fine placement is possible. */
+    image: ImageBitmap? = null
 ) {
     var canvasSize by remember { mutableStateOf(Size.Zero) }
-    var dragIndex by remember { mutableStateOf(-1) }
+    var activeHandle by remember { mutableStateOf(-1) }
 
     val currentQuad by rememberUpdatedState(quad)
     val currentOnChange by rememberUpdatedState(onQuadChange)
@@ -62,32 +90,54 @@ fun CropOverlay(
             .pointerInput(Unit) {
                 detectDragGestures(
                     onDragStart = { position ->
-                        if (canvasSize.width <= 0f) return@detectDragGestures
-                        val points = currentQuad.toOffsets(canvasSize)
-                        var bestIndex = -1
+                        if (canvasSize.width <= 0f || canvasSize.height <= 0f) {
+                            activeHandle = -1
+                            return@detectDragGestures
+                        }
+                        val handles = currentQuad.toOffsets(canvasSize).withEdgeMidpoints()
+                        var best = -1
                         var bestDistance = Float.MAX_VALUE
-                        points.forEachIndexed { index, point ->
+                        handles.forEachIndexed { index, point ->
                             val distance = (point - position).getDistance()
                             if (distance < bestDistance) {
                                 bestDistance = distance
-                                bestIndex = index
+                                best = index
                             }
                         }
-                        val threshold = canvasSize.width * 0.18f
-                        dragIndex = if (bestDistance <= threshold) bestIndex else -1
+                        // Generous touch target: an 18 % radius around each handle.
+                        val threshold = min(canvasSize.width, canvasSize.height) * 0.18f
+                        activeHandle = if (bestDistance <= threshold) best else -1
                     },
-                    onDragEnd = { dragIndex = -1 },
-                    onDragCancel = { dragIndex = -1 }
+                    onDragEnd = { activeHandle = -1 },
+                    onDragCancel = { activeHandle = -1 }
                 ) { change, dragAmount ->
                     change.consume()
-                    val index = dragIndex
-                    if (index < 0 || canvasSize.width <= 0f) return@detectDragGestures
+                    val handle = activeHandle
+                    if (handle < 0 || canvasSize.width <= 0f || canvasSize.height <= 0f) {
+                        return@detectDragGestures
+                    }
+
                     val points = currentQuad.toOffsets(canvasSize).toMutableList()
-                    val moved = points[index] + dragAmount
-                    points[index] = Offset(
-                        moved.x.coerceIn(0f, canvasSize.width),
-                        moved.y.coerceIn(0f, canvasSize.height)
-                    )
+
+                    fun move(index: Int, delta: Offset) {
+                        val moved = points[index] + delta
+                        points[index] = Offset(
+                            moved.x.coerceIn(0f, canvasSize.width),
+                            moved.y.coerceIn(0f, canvasSize.height)
+                        )
+                    }
+
+                    if (handle < EDGE_INDEX_OFFSET) {
+                        // A single corner: it follows the finger exactly.
+                        move(handle, dragAmount)
+                    } else {
+                        // An edge midpoint: both of its corners travel together, which
+                        // is how you shorten a side or grow the selection.
+                        val edge = handle - EDGE_INDEX_OFFSET
+                        move(edge, dragAmount)
+                        move((edge + 1) % 4, dragAmount)
+                    }
+
                     currentOnChange(offsetsToQuad(points, canvasSize))
                 }
             }
@@ -95,12 +145,14 @@ fun CropOverlay(
         val size = Size(this.size.width, this.size.height)
         if (size.width <= 0f || size.height <= 0f) return@Canvas
 
-        val points = quad.toOffsets(size)
+        val corners = quad.toOffsets(size)
+        val handles = corners.withEdgeMidpoints()
+
         val quadPath = Path().apply {
-            moveTo(points[0].x, points[0].y)
-            lineTo(points[1].x, points[1].y)
-            lineTo(points[2].x, points[2].y)
-            lineTo(points[3].x, points[3].y)
+            moveTo(corners[0].x, corners[0].y)
+            lineTo(corners[1].x, corners[1].y)
+            lineTo(corners[2].x, corners[2].y)
+            lineTo(corners[3].x, corners[3].y)
             close()
         }
 
@@ -113,24 +165,75 @@ fun CropOverlay(
         drawPath(mask, Color.Black.copy(alpha = 0.55f))
 
         // Quad outline + rule-of-thirds grid.
+        val accent = Color(0xFF2563EB)
         drawPath(quadPath, Color.White, style = Stroke(width = 3f))
         for (i in 1..2) {
             val t = i / 3f
-            val top = lerp(points[0], points[1], t)
-            val bottom = lerp(points[3], points[2], t)
-            val left = lerp(points[0], points[3], t)
-            val right = lerp(points[1], points[2], t)
-            drawLine(Color.White.copy(alpha = 0.35f), top, bottom, strokeWidth = 1.5f)
-            drawLine(Color.White.copy(alpha = 0.35f), left, right, strokeWidth = 1.5f)
+            drawLine(Color.White.copy(alpha = 0.35f), lerp(corners[0], corners[1], t), lerp(corners[3], corners[2], t), strokeWidth = 1.5f)
+            drawLine(Color.White.copy(alpha = 0.35f), lerp(corners[0], corners[3], t), lerp(corners[1], corners[2], t), strokeWidth = 1.5f)
+        }
+
+        // Edge-midpoint handles (drawn first so corners sit on top).
+        handles.forEachIndexed { index, point ->
+            val isCorner = index < EDGE_INDEX_OFFSET
+            if (isCorner) return@forEachIndexed
+            val active = index == activeHandle
+            drawCircle(Color.White.copy(alpha = 0.85f), radius = if (active) 15f else 11f, center = point)
+            drawCircle(accent, radius = if (active) 9f else 6.5f, center = point)
         }
 
         // Corner handles.
-        points.forEach { point ->
-            drawCircle(Color.White.copy(alpha = 0.25f), radius = 20f, center = point)
-            drawCircle(Color.White, radius = 11f, center = point)
-            drawCircle(Color(0xFF2563EB), radius = 11f, center = point, style = Stroke(width = 3.5f))
+        handles.forEachIndexed { index, point ->
+            if (index >= EDGE_INDEX_OFFSET) return@forEachIndexed
+            val active = index == activeHandle
+            drawCircle(Color.White.copy(alpha = 0.25f), radius = if (active) 26f else 20f, center = point)
+            drawCircle(Color.White, radius = if (active) 14f else 11f, center = point)
+            drawCircle(accent, radius = if (active) 14f else 11f, center = point, style = Stroke(width = 3.5f))
+        }
+
+        if (activeHandle in 0 until HANDLE_COUNT) {
+            drawMagnifier(image, size, handles[activeHandle])
         }
     }
+}
+
+/**
+ * Loupe pinned to the corner of the preview opposite the handle you are dragging,
+ * zoomed 3x with a crosshair on the exact pixel — the trick CamScanner uses to make
+ * corner placement accurate.
+ */
+private fun DrawScope.drawMagnifier(image: ImageBitmap?, size: Size, focus: Offset) {
+    if (image == null) return
+
+    val radius = min(size.width, size.height) * 0.17f
+    if (radius < 8f) return
+    val margin = radius + 10f
+    val center = Offset(
+        x = if (focus.x < size.width / 2f) size.width - margin else margin,
+        y = if (focus.y < size.height / 2f) size.height - margin else margin
+    )
+
+    val zoom = 3f
+    val dstSize = IntSize((size.width * zoom).roundToInt(), (size.height * zoom).roundToInt())
+    val dstOffset = IntOffset(
+        (center.x - focus.x * zoom).roundToInt(),
+        (center.y - focus.y * zoom).roundToInt()
+    )
+
+    val loupe = Path().apply { addOval(Rect(center = center, radius = radius)) }
+    clipPath(loupe) {
+        drawImage(
+            image = image,
+            dstOffset = dstOffset,
+            dstSize = dstSize
+        )
+        drawRect(Color.Black.copy(alpha = 0.12f))
+        // Crosshair on the point being placed.
+        drawLine(Color.White.copy(alpha = 0.75f), Offset(center.x - radius, center.y), Offset(center.x + radius, center.y), strokeWidth = 1.5f)
+        drawLine(Color.White.copy(alpha = 0.75f), Offset(center.x, center.y - radius), Offset(center.x, center.y + radius), strokeWidth = 1.5f)
+    }
+    drawPath(loupe, Color.White, style = Stroke(width = 3f))
+    drawCircle(Color(0xFF2563EB), radius = 4f, center = center)
 }
 
 private fun lerp(start: Offset, end: Offset, t: Float) = Offset(

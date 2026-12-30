@@ -34,6 +34,8 @@ class CropFilterViewModel(
         val processedPreview: Bitmap? = null,
         val quad: NormQuad = NormQuad.FULL,
         val filter: ScanFilter = ScanFilter.ORIGINAL,
+        /** One small filtered preview per preset, for the filter strip. */
+        val filterPreviews: Map<ScanFilter, Bitmap> = emptyMap(),
         val rotation: Int = 0,
         val saving: Boolean = false,
         val autoDetected: Boolean = false,
@@ -45,6 +47,7 @@ class CropFilterViewModel(
 
     private var previewSource: Bitmap? = null
     private var previewJob: Job? = null
+    private var thumbsJob: Job? = null
 
     init {
         load(initialFilterId)
@@ -82,6 +85,7 @@ class CropFilterViewModel(
                 autoDetect()
             }
             rebuildPreview(force = true)
+            rebuildFilterPreviews()
         }
     }
 
@@ -102,10 +106,12 @@ class CropFilterViewModel(
 
     fun onQuadChange(quad: NormQuad) {
         _state.update { it.copy(quad = quad, autoDetected = false) }
+        rebuildFilterPreviews()
     }
 
     fun resetQuad() {
         _state.update { it.copy(quad = NormQuad.FULL, autoDetected = false) }
+        rebuildFilterPreviews()
     }
 
     fun onFilterChange(filter: ScanFilter) {
@@ -127,6 +133,32 @@ class CropFilterViewModel(
                 )
             }
             rebuildPreview(force = true)
+            rebuildFilterPreviews()
+        }
+    }
+
+    /**
+     * Builds the little "what does this look like" thumbnails for the filter strip.
+     *
+     * They are warped first, so every swatch shows the *cropped page only* — the
+     * table/desk around the sheet never influences a preview, and the same filter
+     * code path produces the saved page at full resolution.
+     */
+    private fun rebuildFilterPreviews() {
+        thumbsJob?.cancel()
+        thumbsJob = viewModelScope.launch {
+            delay(140) // let a corner drag settle before re-rendering 7 swatches
+            val snapshot = _state.value
+            val source = previewSource ?: return@launch
+            val previews = withContext(Dispatchers.Default) {
+                val cropped = if (snapshot.quad.isFull()) {
+                    processor.preview(source, FILTER_THUMB_DIM)
+                } else {
+                    processor.warp(source, snapshot.quad, FILTER_THUMB_DIM)
+                }
+                ScanFilter.entries.associateWith { processor.applyFilter(cropped, it) }
+            }
+            _state.update { it.copy(filterPreviews = previews) }
         }
     }
 
@@ -170,5 +202,6 @@ class CropFilterViewModel(
     private companion object {
         const val PREVIEW_SOURCE_DIM = 1600
         const val PREVIEW_OUTPUT_DIM = 1400
+        const val FILTER_THUMB_DIM = 300
     }
 }

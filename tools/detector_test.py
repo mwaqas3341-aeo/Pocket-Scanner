@@ -1,14 +1,7 @@
-"""Offline benchmark for QuadDetector (app/src/main/java/com/pocketscan/app/scan/QuadDetector.kt).
-
-Dev-only, not shipped in the APK. Pure numpy + Pillow:
-
-    pip install numpy pillow
-    python3 tools/detector_test.py          # prints the accuracy table, writes detector_result.png
-
-`detect()` is a line-by-line port of the *shipped* Kotlin detector — keep the two in sync if you
-touch the algorithm, otherwise the table below stops meaning anything.
 """
-
+Faithful Python port of PocketScan's QuadDetector.kt, run against synthetic
+"photos of a page" so we can measure how the auto-crop really behaves.
+"""
 import math, numpy as np
 from PIL import Image, ImageDraw, ImageFilter
 
@@ -18,7 +11,7 @@ MIN_AREA_RATIO = 0.15
 
 
 # ---------------------------------------------------------------- the detector
-def detect(img: Image.Image):
+def detect_v1(img: Image.Image):
     """Exact port: downscale -> gray -> sobel -> mean+std threshold -> extreme points."""
     src_w, src_h = img.size
     w = min(WORK_SIZE, src_w)
@@ -125,35 +118,6 @@ CASES = {
         [(160, 140), (750, 180), (725, 1070), (130, 1030)], True),
 }
 
-if __name__ == "__main__":
-    tiles = []
-    for name, (bg, corners, shadow) in CASES.items():
-        img = scene(bg, corners, shadow)
-        found, why = detect(img)
-        if found:
-            err = [math.dist(found[i], corners[i]) for i in range(4)]
-            print(f"{name:38s} detected  mean corner error = {sum(err)/4:6.1f}px  max {max(err):.0f}px")
-        else:
-            print(f"{name:38s} FALLBACK ({why})")
-
-        vis = img.copy()
-        d = ImageDraw.Draw(vis)
-        d.polygon(corners, outline=(0, 220, 0), width=4)          # ground truth = green
-        if found:
-            d.polygon(found, outline=(255, 40, 40), width=4)      # detected = red
-            for p in found:
-                d.ellipse([p[0] - 9, p[1] - 9, p[0] + 9, p[1] + 9], fill=(255, 40, 40))
-            if abs(found[2][1] - found[0][1]) > 0.38 * (found[2][0] - found[1][0]):
-                pass
-        tiles.append(vis.resize((420, 560)))
-
-    sheet = Image.new("RGB", (420 * 3, 560), "white")
-    for i, t in enumerate(tiles):
-        sheet.paste(t, (420 * i, 0))
-    sheet.save("/home/user/quadtest/detector_result.png")
-    print("\nsaved detector_result.png  (green = true page, red = what the app detects)")
-
-
 # ================================================================ v2: scored candidates
 def _sample(gray, x, y):
     h, w = gray.shape
@@ -185,7 +149,7 @@ def _poly_area(q):
     return abs(sum(q[i][0] * q[(i + 1) % 4][1] - q[(i + 1) % 4][0] * q[i][1] for i in range(4))) / 2
 
 
-def detect_v2(img):
+def detect(img):
     """Same Sobel field, but try several thresholds and score the candidates:
        a real page has a bright interior and a clear brightness step across its border."""
     src_w, src_h = img.size
@@ -232,7 +196,7 @@ def detect_v2(img):
     return [(x * sx, y * sy) for x, y in q], f"contrast {contrast:+.1f}, area {area_ratio:.2f}"
 
 
-def run_v2():
+def run_comparison():
     tiles = []
     for name, (bg, corners, shadow) in CASES.items():
         img = scene(bg, corners, shadow)
@@ -252,3 +216,34 @@ def run_v2():
     for i, t in enumerate(tiles):
         sheet.paste(t, (420 * i, 0))
     sheet.save("/home/user/quadtest/detector_v2.png")
+
+
+def run():
+    """Prints the shipped detector's accuracy on the three synthetic scenes."""
+    for name, (bg, corners, shadow) in CASES.items():
+        img = scene(bg, corners, shadow)
+        found, why = detect(img)
+        if found:
+            err = [math.dist(found[i], corners[i]) for i in range(4)]
+            print(f"{name:38s} mean corner error = {sum(err) / 4:6.1f}px  max {max(err):.0f}px  ({why})")
+        else:
+            print(f"{name:38s} FALLBACK ({why})")
+
+
+def run_v1():
+    """The detector that shipped in v1.0.0 / v1.0.1, for comparison."""
+    for name, (bg, corners, shadow) in CASES.items():
+        found, why = detect_v1(scene(bg, corners, shadow))
+        if found:
+            err = sum(math.dist(found[i], corners[i]) for i in range(4)) / 4
+            print(f"{name:38s} mean corner error = {err:6.1f}px")
+        else:
+            print(f"{name:38s} FALLBACK ({why})")
+
+
+if __name__ == "__main__":
+    print("shipped detector (v1.0.2 - scored candidates):")
+    run()
+    print()
+    print("previous detector (v1.0.1 - single threshold):")
+    run_v1()

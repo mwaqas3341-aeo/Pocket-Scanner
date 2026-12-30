@@ -7,6 +7,7 @@ import android.graphics.Paint
 import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.pow
 import kotlin.math.roundToInt
 
 /**
@@ -84,9 +85,11 @@ class DocumentProcessor {
 
         when (filter) {
             ScanFilter.AUTO -> autoContrast(pixels)
+            ScanFilter.LIGHTEN -> lighten(pixels)
             ScanFilter.MAGIC_COLOR -> magicColor(pixels)
             ScanFilter.GRAYSCALE -> grayscale(pixels)
-            ScanFilter.B_AND_W -> blackAndWhite(pixels)
+            ScanFilter.B_AND_W -> blackAndWhite(pixels, soft = true)
+            ScanFilter.B_AND_W_2 -> blackAndWhite(pixels, soft = false)
             ScanFilter.ORIGINAL -> return src
         }
 
@@ -172,8 +175,27 @@ class DocumentProcessor {
         }
     }
 
-    /** Otsu-thresholded black & white with a soft transition band (avoids jagged edges). */
-    private fun blackAndWhite(pixels: IntArray) {
+    /** Brighten without washing out: levels stretch followed by a gamma lift. */
+    private fun lighten(pixels: IntArray) {
+        autoContrast(pixels)
+        val lut = IntArray(256) { v ->
+            ((v / 255f).pow(0.78f) * 255f).roundToInt().coerceIn(0, 255)
+        }
+        for (i in pixels.indices) {
+            val p = pixels[i]
+            val a = (p ushr 24) and 0xFF
+            pixels[i] = argb(a, lut[(p shr 16) and 0xFF], lut[(p shr 8) and 0xFF], lut[p and 0xFF])
+        }
+    }
+
+    /**
+     * Otsu-thresholded black & white.
+     *
+     * [soft] keeps a narrow transition band so scanned strokes stay smooth; with
+     * `soft = false` the image is forced to pure 0/255, which is what CamScanner's
+     * "B&W 2" does and why it compresses so well.
+     */
+    private fun blackAndWhite(pixels: IntArray, soft: Boolean) {
         val gray = IntArray(pixels.size)
         for (i in pixels.indices) {
             val p = pixels[i]
@@ -207,8 +229,8 @@ class DocumentProcessor {
             }
         }
 
-        val lowCut = max(0f, threshold * 0.85f)
-        val highCut = min(255f, max(lowCut + 1f, threshold * 1.15f))
+        val lowCut = if (soft) max(0f, threshold * 0.85f) else threshold.toFloat()
+        val highCut = if (soft) min(255f, max(lowCut + 1f, threshold * 1.15f)) else threshold + 1f
 
         for (i in pixels.indices) {
             val v = gray[i]
