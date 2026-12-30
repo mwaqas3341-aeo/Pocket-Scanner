@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -179,7 +180,13 @@ fun LibraryScreen(
                     }
                 )
             } else if (searchActive) {
-                Surface(color = MaterialTheme.colorScheme.surface) {
+                // A plain Surface is not a TopAppBar, so it does not know about the status bar
+                // or a camera cutout on its own — without this padding the search field slides
+                // up underneath the notch.
+                Surface(
+                    color = MaterialTheme.colorScheme.surface,
+                    modifier = Modifier.statusBarsPadding()
+                ) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
