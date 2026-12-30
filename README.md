@@ -1,5 +1,10 @@
 # PocketScan — Android document scanner + OCR
 
+[![CI](https://github.com/mwaqas3341-aeo/Pocket-Scanner/actions/workflows/ci.yml/badge.svg)](https://github.com/mwaqas3341-aeo/Pocket-Scanner/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/mwaqas3341-aeo/Pocket-Scanner?label=latest%20APK)](https://github.com/mwaqas3341-aeo/Pocket-Scanner/releases/latest)
+
+> **Build status:** the project compiles cleanly on CI (unit tests + debug APK) — see the badge above.
+
 A complete, buildable Android app in the spirit of CamScanner: capture pages with the
 camera (or import from the gallery), auto-detect and correct the page edges, apply scan
 filters, keep a multi-page document library, and export **searchable** PDFs and JPGs with

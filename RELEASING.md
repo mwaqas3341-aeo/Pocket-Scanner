@@ -125,6 +125,15 @@ If it doesn't appear right away, the 6-hour throttle is probably in play — ope
 
 ---
 
+## CI quirks specific to this repo (already handled)
+
+* **The repo uses the SHA-256 object format.** `actions/checkout` creates a SHA-1 repo and fails
+  with `couldn't find remote ref` / `mismatched algorithms`. Both workflows therefore do a plain
+  `git clone` with the job token instead. If you ever re-create the repo as a normal SHA-1 repo,
+  you can switch back to `actions/checkout@v4`.
+* `android-actions/setup-android` fails on the current runner image (`sdkmanager` exits 1). The
+  workflows use the preinstalled SDK and let Gradle auto-provision platform 35.
+
 ## Gotchas that will bite you once
 
 | Symptom | Cause | Fix |
