@@ -67,7 +67,7 @@ class LibraryViewModel(
         query.value = value
     }
 
-    fun importImages(uris: List<Uri>, onCreated: (String) -> Unit) {
+    fun importImages(uris: List<Uri>, onCreated: (documentId: String, firstPageId: String?) -> Unit) {
         if (uris.isEmpty()) return
         viewModelScope.launch {
             _uiState.value = UiState(busy = true, status = "Importing ${uris.size} image(s)…")
@@ -78,9 +78,9 @@ class LibraryViewModel(
                 _uiState.value = UiState(message = "Those images could not be opened")
                 return@launch
             }
-            val documentId = repository.createDocument(null, bitmaps)
+            val created = repository.createDocumentWithPages(null, bitmaps)
             _uiState.value = UiState()
-            onCreated(documentId)
+            onCreated(created.documentId, created.firstPageId)
         }
     }
 

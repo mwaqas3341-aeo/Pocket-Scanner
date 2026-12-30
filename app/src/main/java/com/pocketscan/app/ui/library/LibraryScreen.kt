@@ -76,6 +76,7 @@ import com.pocketscan.app.util.formatDate
 fun LibraryScreen(
     onOpenDocument: (String) -> Unit,
     onNewScan: () -> Unit,
+    onEditPage: (pageId: String, documentId: String) -> Unit,
     onCheckForUpdates: () -> Unit = {}
 ) {
     val viewModel: LibraryViewModel = viewModel(
@@ -101,7 +102,10 @@ fun LibraryScreen(
     val galleryLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickMultipleVisualMedia(30)
     ) { uris ->
-        viewModel.importImages(uris) { documentId -> onOpenDocument(documentId) }
+        viewModel.importImages(uris) { documentId, firstPageId ->
+            // Straight into the crop editor for the first imported page.
+            if (firstPageId != null) onEditPage(firstPageId, documentId) else onOpenDocument(documentId)
+        }
     }
 
     uiState.message?.let { message ->

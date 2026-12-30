@@ -112,7 +112,12 @@ fun DocumentScreen(
 
     val galleryLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickMultipleVisualMedia(30)
-    ) { uris -> viewModel.importPages(uris) }
+    ) { uris ->
+        viewModel.importPages(uris) { firstPageId ->
+            // Imported pages go straight to the crop editor, like a fresh capture does.
+            if (firstPageId != null) onEditPage(firstPageId)
+        }
+    }
 
     uiState.message?.let { message ->
         LaunchedEffect(message) {

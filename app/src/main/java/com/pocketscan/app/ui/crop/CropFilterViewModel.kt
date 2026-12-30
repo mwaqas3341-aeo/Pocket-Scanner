@@ -19,23 +19,39 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-enum class EditorMode { CROP, FILTER }
-
+/**
+ * One screen for both jobs, the way CamScanner's editor feels: the page with its border
+ * handles stays on screen while the filter strip sits underneath, so a preset can be judged
+ * against the crop you are dragging and vice versa.
+ *
+ * Two different renders are involved and keeping them straight matters:
+ *
+ *  * [UiState.filteredPreview] — the *whole* photograph with the filter and adjustments
+ *    applied, no perspective warp. This is what you look at while dragging corners,
+ *    because you need to see everything outside them too.
+ *  * the saved page — warp first, then filter, then adjustments, so the desk around the
+ *    sheet can never influence the result.
+ */
 class CropFilterViewModel(
     private val repository: DocumentRepository,
     private val processor: DocumentProcessor,
     private val pageId: String,
-    initialFilterId: String? = null
+    initialFilterId: String? = null,
+    private val documentId: String? = null,
+    /**
+     * True when this page came from a fresh capture/import: saving then advances to the
+     * next uncropped page. False when re-editing an old page from the document grid, where
+     * jumping to some unrelated uncropped page would be baffling.
+     */
+    private val chainNextPage: Boolean = false
 ) : ViewModel() {
 
     data class UiState(
         val loading: Boolean = true,
-        val mode: EditorMode = EditorMode.CROP,
         val originalPreview: Bitmap? = null,
-        val processedPreview: Bitmap? = null,
+        val filteredPreview: Bitmap? = null,
         val quad: NormQuad = NormQuad.FULL,
-        val filter: ScanFilter = ScanFilter.ORIGINAL,
-        /** Brightness / contrast / detail, applied on top of the filter. */
+        val filter: ScanFilter = ScanFilter.MAGIC_COLOR,
         val adjustments: Adjustments = Adjustments.NONE,
         /** One small filtered preview per preset, for the filter strip. */
         val filterPreviews: Map<ScanFilter, Bitmap> = emptyMap(),
@@ -51,6 +67,7 @@ class CropFilterViewModel(
     private var previewSource: Bitmap? = null
     private var previewJob: Job? = null
     private var thumbsJob: Job? = null
+    private var position: Int = 0
 
     init {
         load(initialFilterId)
@@ -71,6 +88,7 @@ class CropFilterViewModel(
             }
 
             previewSource = bitmap
+            position = page.position
             val savedQuad = NormQuad.decode(page.quad)
             val filter = initialFilterId?.let { ScanFilter.fromId(it) }
                 ?: ScanFilter.fromId(page.filter)
@@ -99,13 +117,9 @@ class CropFilterViewModel(
             val detected = withContext(Dispatchers.Default) { QuadDetector.detect(source) }
             if (!detected.isFull()) {
                 _state.update { it.copy(quad = detected, autoDetected = true) }
+                rebuildFilterPreviews()
             }
         }
-    }
-
-    fun setMode(mode: EditorMode) {
-        _state.update { it.copy(mode = mode) }
-        if (mode == EditorMode.FILTER) rebuildPreview(force = true)
     }
 
     fun onQuadChange(quad: NormQuad) {
@@ -164,6 +178,7 @@ class CropFilterViewModel(
             }
             rebuildPreview(force = true)
             rebuildFilterPreviews()
+            autoDetect()
         }
     }
 
@@ -171,8 +186,8 @@ class CropFilterViewModel(
      * Builds the little "what does this look like" thumbnails for the filter strip.
      *
      * They are warped first, so every swatch shows the *cropped page only* — the
-     * table/desk around the sheet never influences a preview, and the same filter
-     * code path produces the saved page at full resolution.
+     * table/desk around the sheet never influences a preview, and the same filter code
+     * path produces the saved page at full resolution.
      */
     private fun rebuildFilterPreviews() {
         thumbsJob?.cancel()
@@ -194,26 +209,34 @@ class CropFilterViewModel(
         }
     }
 
+    /**
+     * Re-renders the big preview: the whole photo with the current look applied, so the
+     * filter and the crop can be judged together.
+     */
     private fun rebuildPreview(force: Boolean = false) {
         previewJob?.cancel()
         previewJob = viewModelScope.launch {
-            if (!force) delay(120)
+            if (!force) delay(90)
             val snapshot = _state.value
             val source = previewSource ?: return@launch
-            val processed = withContext(Dispatchers.Default) {
+            val rendered = withContext(Dispatchers.Default) {
                 processor.process(
-                    source,
-                    snapshot.quad,
-                    snapshot.filter,
-                    PREVIEW_OUTPUT_DIM,
-                    snapshot.adjustments
+                    src = source,
+                    quad = NormQuad.FULL, // no warp: the corners are still being placed
+                    filter = snapshot.filter,
+                    maxDimension = PREVIEW_OUTPUT_DIM,
+                    adjustments = snapshot.adjustments
                 )
             }
-            _state.update { it.copy(processedPreview = processed) }
+            _state.update { it.copy(filteredPreview = rendered) }
         }
     }
 
-    fun save(onSaved: () -> Unit) {
+    /**
+     * Saves the page and reports which page to edit next, if any: after a multi-shot capture
+     * this walks the user through every new page instead of dropping them on the grid.
+     */
+    fun save(onSaved: (nextPageId: String?) -> Unit) {
         if (_state.value.saving) return
         viewModelScope.launch {
             _state.update { it.copy(saving = true) }
@@ -226,8 +249,13 @@ class CropFilterViewModel(
                     rotationDegrees = snapshot.rotation,
                     adjustments = snapshot.adjustments
                 )
+                val next = if (chainNextPage) {
+                    documentId?.let { repository.nextUneditedPageId(it, position) }
+                } else {
+                    null
+                }
                 _state.update { it.copy(saving = false) }
-                onSaved()
+                onSaved(next)
             } catch (t: Throwable) {
                 _state.update { it.copy(saving = false, error = t.message ?: "Could not save") }
             }

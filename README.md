@@ -31,11 +31,13 @@ automatically invalidates and refreshes its text instead of showing stale result
 
 | Area | Details |
 |---|---|
+| **Flow** | Camera/import → **straight into the editor** for the first new page (no stop on the thumbnail grid); saving a batch walks through the remaining pages one by one, then lands on the document. Re-editing from the grid returns to the grid |
 | **Capture** | CameraX preview, high-quality JPEG capture, torch toggle, multi-shot session with thumbnail strip and per-shot delete |
 | **Batch / auto-shutter** | Hands-free mode: frame-stability detection on the luma plane fires the shutter when you hold steady over a page, then re-arms when you move to the next one |
 | **Import** | Android Photo Picker (no storage permission needed), multi-select up to 30 images, EXIF rotation honoured |
 | **Auto edge detection** | Sobel-gradient corner finder that scores every threshold's candidate by border brightness-step + area (so it locks onto the *paper*, not the text block), plus convexity and area sanity checks; falls back to the full frame |
 | **Crop / perspective correction** | 4-point homography (`Matrix.setPolyToPoly`) — turns a keystoned photo into a flat rectangle |
+| **One editor screen** | Crop and filter are **not** separate steps: the border handles and the filter strip are on screen together, so a preset is judged against the crop you are still dragging. (CamScanner splits them into "crop" then "enhance"; the handles, loupe, presets and equaliser are otherwise the same) |
 | **Manual crop UI** | CamScanner-style **eight handles**: the four corners move independently, and a dot on the middle of each side slides that whole edge so you can shorten or widen the selection without touching corners. Plus a 3× magnifier loupe while dragging, dimmed outside area and rule-of-thirds guides |
 | **Manual adjustments** | CamScanner's equaliser: **brightness, contrast and detail** (unsharp mask) sliders per page, applied on top of the filter and saved with the page (DB v3 — existing scans are migrated, not wiped) |
 | **Filters** | Seven presets matching CamScanner — Original, Auto, **Lighten**, **Magic Color**, Gray, B&W, **B&W 2** — presented as a strip of **live swatches of your own page with the preset name written on each card**
@@ -56,10 +58,12 @@ automatically invalidates and refreshes its text instead of showing stale result
 
 ![Crop and filter screen](docs/crop-filter-ui.png)
 
-*Eight handles on the page (four corners + four side dots), a 3× loupe pinned to the opposite corner
-while you drag, and the filter strip showing each preset applied to your own cropped page with its
-name on the card. (Rendered from the same synthetic capture and the same detector maths the app
-runs — see `tools/`.)*
+*One screen, both jobs: eight handles on the page (four corners + four side dots), a 3× loupe pinned
+to the opposite corner while you drag, rotate / full-page / reset above the strip, and every preset
+shown applied to your own cropped page with its name on the card. The big preview is the filter
+applied to the whole photo so you can still see outside the corners; the saved page is warped first,
+so the desk never survives. (Rendered from the same synthetic capture and the same detector maths
+the app runs — see `tools/`.)*
 
 ### Auto-crop accuracy
 

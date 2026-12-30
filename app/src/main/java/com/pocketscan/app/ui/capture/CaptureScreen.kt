@@ -68,7 +68,7 @@ import java.io.File
 fun CaptureScreen(
     existingDocumentId: String?,
     onClose: () -> Unit,
-    onFinished: (String) -> Unit
+    onFinished: (documentId: String, firstPageId: String?) -> Unit
 ) {
     val context = LocalContext.current
 

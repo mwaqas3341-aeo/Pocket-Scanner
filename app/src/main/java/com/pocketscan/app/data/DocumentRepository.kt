@@ -64,7 +64,19 @@ class DocumentRepository(
 
     // ------------------------------------------------------------------ create
 
+    /**
+     * What a create/add produces: the document to show, and the pages that were just
+     * added (in order) so the caller can open the first one in the crop editor straight
+     * away — no detour through the document thumbnail grid.
+     */
+    data class Created(val documentId: String, val pageIds: List<String>) {
+        val firstPageId: String? get() = pageIds.firstOrNull()
+    }
+
     suspend fun createDocument(name: String?, bitmaps: List<Bitmap>): String =
+        createDocumentWithPages(name, bitmaps).documentId
+
+    suspend fun createDocumentWithPages(name: String?, bitmaps: List<Bitmap>): Created =
         withContext(Dispatchers.IO) {
             val documentId = UUID.randomUUID().toString()
             val now = System.currentTimeMillis()
@@ -76,19 +88,33 @@ class DocumentRepository(
                     updatedAt = now
                 )
             )
-            bitmaps.forEachIndexed { index, bitmap -> insertPage(documentId, index, bitmap) }
+            val pageIds = bitmaps.mapIndexed { index, bitmap -> insertPage(documentId, index, bitmap) }
             refreshMeta(documentId)
-            documentId
+            Created(documentId, pageIds)
         }
 
-    suspend fun addPages(documentId: String, bitmaps: List<Bitmap>) =
+    suspend fun addPages(documentId: String, bitmaps: List<Bitmap>): List<String> =
         withContext(Dispatchers.IO) {
             var position = (dao.getPages(documentId).maxOfOrNull { it.position } ?: -1) + 1
-            bitmaps.forEach { bitmap -> insertPage(documentId, position++, bitmap) }
+            val pageIds = bitmaps.map { bitmap -> insertPage(documentId, position++, bitmap) }
             refreshMeta(documentId)
+            pageIds
         }
 
-    private suspend fun insertPage(documentId: String, position: Int, bitmap: Bitmap) {
+    /**
+     * The next page in [documentId] after [afterPosition] that the user has not cropped yet
+     * — how a multi-shot capture walks the user through page after page, CamScanner style.
+     */
+    suspend fun nextUneditedPageId(documentId: String, afterPosition: Int): String? =
+        withContext(Dispatchers.IO) {
+            dao.getPages(documentId)
+                .firstOrNull {
+                    it.position > afterPosition && it.processedPath == null && it.quad == null
+                }
+                ?.id
+        }
+
+    private suspend fun insertPage(documentId: String, position: Int, bitmap: Bitmap): String {
         val pageId = UUID.randomUUID().toString()
         val path = imageStore.saveOriginal(documentId, pageId, bitmap)
         dao.upsertPage(
@@ -100,6 +126,7 @@ class DocumentRepository(
                 filter = ScanFilter.MAGIC_COLOR.id
             )
         )
+        return pageId
     }
 
     // ------------------------------------------------------------------- edits

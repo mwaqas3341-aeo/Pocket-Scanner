@@ -60,7 +60,8 @@ class DocumentViewModel(
         viewModelScope.launch { repository.movePage(pageId, direction) }
     }
 
-    fun importPages(uris: List<Uri>) {
+    /** Imports into this document and reports the first new page, so the caller can open it. */
+    fun importPages(uris: List<Uri>, onImported: (firstPageId: String?) -> Unit = {}) {
         if (uris.isEmpty()) return
         viewModelScope.launch {
             _uiState.value = UiState(busy = true, status = "Importing ${uris.size} image(s)…")
@@ -71,8 +72,9 @@ class DocumentViewModel(
                 _uiState.value = UiState(message = "Those images could not be opened")
                 return@launch
             }
-            repository.addPages(documentId, bitmaps)
+            val pageIds = repository.addPages(documentId, bitmaps)
             _uiState.value = UiState()
+            onImported(pageIds.firstOrNull())
         }
     }
 

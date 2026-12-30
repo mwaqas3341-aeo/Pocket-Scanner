@@ -31,7 +31,7 @@ object Routes {
     const val LIBRARY = "library"
     const val CAPTURE = "capture?docId={docId}"
     const val DOCUMENT = "document/{docId}"
-    const val CROP = "crop/{pageId}"
+    const val CROP = "crop/{pageId}?docId={docId}&chain={chain}"
     const val OCR = "ocr/{docId}"
 
     fun capture(documentId: String? = null): String =
@@ -39,7 +39,8 @@ object Routes {
 
     fun document(id: String): String = "document/$id"
 
-    fun crop(pageId: String): String = "crop/$pageId"
+    fun crop(pageId: String, documentId: String? = null, chain: Boolean = false): String =
+        "crop/$pageId?docId=${documentId.orEmpty()}&chain=$chain"
 
     fun ocr(documentId: String): String = "ocr/$documentId"
 }
@@ -79,6 +80,9 @@ fun PocketScanNavHost() {
                     onNewScan = {
                         navController.navigate(Routes.capture())
                     },
+                    onEditPage = { pageId, documentId ->
+                        navController.navigate(Routes.crop(pageId, documentId, chain = true))
+                    },
                     onCheckForUpdates = { updateViewModel.checkNow() }
                 )
             }
@@ -97,12 +101,16 @@ fun PocketScanNavHost() {
                 CaptureScreen(
                     existingDocumentId = existingDocumentId,
                     onClose = { navController.popBackStack() },
-                    onFinished = { documentId ->
+                    onFinished = { documentId, firstPageId ->
+                        navController.popBackStack()
                         if (existingDocumentId == null) {
-                            navController.popBackStack()
+                            // Document underneath, editor on top: back from the editor
+                            // lands on the page grid, not on the camera.
                             navController.navigate(Routes.document(documentId))
-                        } else {
-                            navController.popBackStack()
+                        }
+                        if (firstPageId != null) {
+                            // CamScanner goes camera → border adjustment directly.
+                            navController.navigate(Routes.crop(firstPageId, documentId, chain = true))
                         }
                     }
                 )
@@ -113,18 +121,52 @@ fun PocketScanNavHost() {
                 DocumentScreen(
                     documentId = documentId,
                     onBack = { navController.popBackStack() },
-                    onEditPage = { pageId -> navController.navigate(Routes.crop(pageId)) },
+                    onEditPage = { pageId -> navController.navigate(Routes.crop(pageId, documentId)) },
                     onExtractText = { navController.navigate(Routes.ocr(documentId)) },
                     onAddFromCamera = { navController.navigate(Routes.capture(documentId)) }
                 )
             }
 
-            composable(Routes.CROP) { entry ->
+            composable(
+                route = Routes.CROP,
+                arguments = listOf(
+                    navArgument("pageId") { type = NavType.StringType },
+                    navArgument("docId") {
+                        type = NavType.StringType
+                        nullable = true
+                        defaultValue = null
+                    },
+                    navArgument("chain") {
+                        type = NavType.BoolType
+                        defaultValue = false
+                    }
+                )
+            ) { entry ->
                 val pageId = entry.arguments?.getString("pageId").orEmpty()
+                val documentId = entry.arguments?.getString("docId")?.takeIf { it.isNotBlank() }
+                val chain = entry.arguments?.getBoolean("chain") ?: false
+                val cropDestination = entry.destination.id
+
                 CropFilterScreen(
                     pageId = pageId,
+                    documentId = documentId,
+                    chainNextPage = chain,
                     initialFilterId = null,
-                    onDone = { navController.popBackStack() }
+                    onDone = { nextPageId ->
+                        if (nextPageId != null) {
+                            // Batch capture: walk through the remaining pages, replacing this
+                            // editor so "back" doesn't bounce between them.
+                            navController.navigate(Routes.crop(nextPageId, documentId, chain = true)) {
+                                popUpTo(cropDestination) { inclusive = true }
+                            }
+                        } else if (documentId != null) {
+                            navController.navigate(Routes.document(documentId)) {
+                                popUpTo(cropDestination) { inclusive = true }
+                            }
+                        } else {
+                            navController.popBackStack()
+                        }
+                    }
                 )
             }
 

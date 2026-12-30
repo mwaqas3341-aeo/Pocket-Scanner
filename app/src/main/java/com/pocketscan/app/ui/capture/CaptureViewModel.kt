@@ -41,8 +41,12 @@ class CaptureViewModel(
         _error.value = null
     }
 
-    /** Decodes the captures and writes them into a document. */
-    fun finish(onDone: (String) -> Unit) {
+    /**
+     * Decodes the captures and writes them into a document, then hands back the pages that
+     * were just created so the caller can jump straight into the crop editor for the first
+     * one (CamScanner goes camera → border adjustment with no stop in between).
+     */
+    fun finish(onDone: (documentId: String, firstPageId: String?) -> Unit) {
         val paths = _captured.value
         if (paths.isEmpty() || _saving.value) return
 
@@ -57,18 +61,19 @@ class CaptureViewModel(
                     return@launch
                 }
 
-                val documentId = if (existingDocumentId == null) {
-                    repository.createDocument(null, bitmaps)
+                val (documentId, firstPageId) = if (existingDocumentId == null) {
+                    val created = repository.createDocumentWithPages(null, bitmaps)
+                    created.documentId to created.firstPageId
                 } else {
-                    repository.addPages(existingDocumentId, bitmaps)
-                    existingDocumentId
+                    val pageIds = repository.addPages(existingDocumentId, bitmaps)
+                    existingDocumentId to pageIds.firstOrNull()
                 }
 
                 withContext(Dispatchers.IO) {
                     paths.forEach { path -> runCatching { File(path).delete() } }
                 }
                 _captured.value = emptyList()
-                onDone(documentId)
+                onDone(documentId, firstPageId)
             } catch (t: Throwable) {
                 _error.value = t.message ?: "Something went wrong while saving"
             } finally {
