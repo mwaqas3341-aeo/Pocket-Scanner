@@ -5,6 +5,7 @@ import android.graphics.Bitmap
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.pocketscan.app.data.DocumentRepository
+import com.pocketscan.app.backup.DriveBackupManager
 import com.pocketscan.app.stamp.Stamp
 import com.pocketscan.app.stamp.StampKind
 import com.pocketscan.app.stamp.StampPlacement
@@ -32,7 +33,9 @@ class StampViewModel(
     private val repository: DocumentRepository,
     private val stampStore: StampStore,
     private val context: Context,
-    private val pageId: String
+    private val pageId: String,
+    /** Used to push a freshly saved mark to Drive, so the next phone has it too. */
+    private val driveBackup: DriveBackupManager? = null
 ) : ViewModel() {
 
     data class UiState(
@@ -123,6 +126,12 @@ class StampViewModel(
                     mark = prepared,
                     status = "Background removed and saved — reuse it on any page"
                 )
+            }
+
+            // Copy the new mark to Drive right away, so a new phone gets it without having to
+            // scan something first. Silent when no account is connected.
+            driveBackup?.let { manager ->
+                runCatching { withContext(Dispatchers.IO) { manager.syncMarks() } }
             }
         }
     }

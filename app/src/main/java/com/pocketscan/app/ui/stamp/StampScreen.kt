@@ -101,7 +101,13 @@ fun StampScreen(
     val viewModel: StampViewModel = viewModel(
         key = "stamp-$pageId",
         factory = containerFactory<StampViewModel> { container ->
-            StampViewModel(container.repository, container.stampStore, container.context, pageId)
+            StampViewModel(
+                repository = container.repository,
+                stampStore = container.stampStore,
+                context = container.context,
+                pageId = pageId,
+                driveBackup = container.driveBackup
+            )
         }
     )
 

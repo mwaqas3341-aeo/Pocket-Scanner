@@ -285,6 +285,25 @@ fun LibraryScreen(
                             .padding(horizontal = 12.dp, vertical = 10.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
+                        if (selectedIds.size == 1) {
+                            OutlinedButton(
+                                onClick = {
+                                    renameTarget = documents.firstOrNull {
+                                        it.id == selectedIds.first()
+                                    }
+                                },
+                                modifier = Modifier.weight(1f),
+                                enabled = !uiState.busy
+                            ) {
+                                Icon(
+                                    Icons.Filled.Edit,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(Modifier.width(6.dp))
+                                Text("Rename")
+                            }
+                        }
                         OutlinedButton(
                             onClick = {
                                 pendingExport = PendingExport(
@@ -490,6 +509,8 @@ fun LibraryScreen(
             onDismiss = { renameTarget = null },
             onConfirm = { newName ->
                 viewModel.rename(target, newName)
+                // A rename picked from the multi-select bar leaves the selection behind.
+                viewModel.clearSelection()
                 renameTarget = null
             }
         )

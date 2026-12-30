@@ -3,6 +3,7 @@
 package com.pocketscan.app.ui.profile
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,6 +19,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Person
@@ -61,6 +63,8 @@ import com.pocketscan.app.util.formatDate
 fun ProfileScreen(
     onOpenBackup: () -> Unit,
     onCheckForUpdates: () -> Unit,
+    onOpenNaming: () -> Unit,
+    onOpenDriveFiles: () -> Unit,
     onSelectTab: (HomeTab) -> Unit
 ) {
     val container = currentContainer()
@@ -135,13 +139,28 @@ fun ProfileScreen(
                     Spacer(Modifier.size(14.dp))
                     Column(Modifier.weight(1f)) {
                         Text(
-                            text = if (backupState.connected) "Google Drive connected" else "No Google account",
+                            text = when {
+                                backupState.connected && backupState.accountEmail.isNotBlank() ->
+                                    backupState.accountEmail
+                                backupState.connected && backupState.accountName.isNotBlank() ->
+                                    backupState.accountName
+                                backupState.connected -> "Google Drive connected"
+                                else -> "No Google account"
+                            },
                             style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.SemiBold
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
                         )
                         Text(
                             text = if (backupState.connected) {
-                                backupState.location.ifBlank { "Backup folder ready" }
+                                val where = backupState.location.ifBlank { "backup folder ready" }
+                                val who = backupState.accountName
+                                if (who.isNotBlank() && who != backupState.accountEmail) {
+                                    "$who \u00b7 $where"
+                                } else {
+                                    "Connected \u00b7 $where"
+                                }
                             } else {
                                 "Connect to back your scans up and restore them on a new phone"
                             },
@@ -201,6 +220,36 @@ fun ProfileScreen(
 
             Spacer(Modifier.height(20.dp))
 
+            // ---- files and naming
+            Text(
+                "Files",
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(start = 4.dp, bottom = 8.dp)
+            )
+            Surface(
+                shape = RoundedCornerShape(18.dp),
+                color = MaterialTheme.colorScheme.surface,
+                tonalElevation = 1.dp,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(Modifier.padding(vertical = 4.dp)) {
+                    SettingsRow(
+                        title = "Drive files",
+                        subtitle = "See and delete what is uploaded",
+                        onClick = onOpenDriveFiles
+                    )
+                    HorizontalDivider(Modifier.padding(horizontal = 16.dp))
+                    SettingsRow(
+                        title = "File naming",
+                        subtitle = container.namePreferences.previewLabel(),
+                        onClick = onOpenNaming
+                    )
+                }
+            }
+
+            Spacer(Modifier.height(20.dp))
+
             // ---- settings
             Text(
                 "Backup",
@@ -252,6 +301,38 @@ fun ProfileScreen(
 
             Spacer(Modifier.height(24.dp))
         }
+    }
+}
+
+@Composable
+private fun SettingsRow(
+    title: String,
+    subtitle: String,
+    onClick: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.titleSmall)
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+            )
+        }
+        Icon(
+            imageVector = Icons.Filled.ChevronRight,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(20.dp)
+        )
     }
 }
 

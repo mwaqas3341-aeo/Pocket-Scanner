@@ -50,6 +50,9 @@ class BackupViewModel(
         /** Where backups are actually being written, so the promise matches reality. */
         val location: String = "",
         /** What is in the backup folder right now — the list with the delete buttons. */
+        /** The Google account signed in, so the app can name it instead of "connected". */
+        val accountEmail: String = "",
+        val accountName: String = "",
         val remote: List<DriveBackupManager.RemoteBackup> = emptyList(),
         val loadingRemote: Boolean = false,
         val remoteError: String? = null
@@ -71,7 +74,24 @@ class BackupViewModel(
     init {
         // The access token lives in memory; the "connected" flag is persisted. After a restart
         // those disagree, so ask Google for a token quietly before the screen trusts the flag.
-        viewModelScope.launch { ensureToken(promptOnConsent = false) }
+        viewModelScope.launch {
+            val authorized = ensureToken(promptOnConsent = false)
+            _state.update {
+                it.copy(
+                    accountEmail = backup.accountEmail,
+                    accountName = backup.accountName
+                )
+            }
+            if (authorized) refreshAccountEmail()
+        }
+    }
+
+    /** Which Gmail address this phone backs up to — asked once, then remembered. */
+    private suspend fun refreshAccountEmail() {
+        val email = withContext(Dispatchers.IO) { backup.refreshAccount() }
+        _state.update {
+            it.copy(accountEmail = email, accountName = backup.accountName)
+        }
     }
 
     /**
@@ -85,6 +105,7 @@ class BackupViewModel(
             is DriveAuth.Outcome.Token -> {
                 backup.markSignedIn()
                 _state.update { it.copy(connected = true) }
+                refreshAccountEmail()
                 true
             }
 

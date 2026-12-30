@@ -72,6 +72,50 @@ class StampStore(context: Context) {
         writeIndex(list().filterNot { it.id == stamp.id })
     }
 
+    /** Ids of every saved mark — how the Drive sync knows what this phone already has. */
+    fun ids(): Set<String> = list().mapTo(HashSet()) { it.id }
+
+    /** Raw PNG bytes of a mark, for uploading it to Drive. */
+    fun readBytes(stamp: Stamp): ByteArray? = runCatching { File(stamp.path).readBytes() }.getOrNull()
+
+    /** A mark's display name. */
+    fun nameOf(stamp: Stamp): String = stamp.name
+
+    /**
+     * Recreates a mark that came back from Drive, **keeping its id** so the next sync sees it as
+     * already present instead of uploading it again.
+     */
+    fun restore(
+        id: String,
+        name: String,
+        kind: StampKind,
+        bytes: ByteArray,
+        createdAt: Long
+    ): Stamp? {
+        if (id.isBlank() || bytes.isEmpty()) return null
+        val existing = list()
+        if (existing.any { it.id == id }) return null
+
+        val file = File(dir, "$id.png")
+        val written = runCatching { FileOutputStream(file).use { it.write(bytes) } }.isSuccess
+        if (!written) return null
+
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+
+        val stamp = Stamp(
+            id = id,
+            name = name.ifBlank { "Mark" },
+            kind = kind,
+            path = file.absolutePath,
+            createdAt = if (createdAt > 0) createdAt else System.currentTimeMillis(),
+            width = bounds.outWidth,
+            height = bounds.outHeight
+        )
+        writeIndex(existing + stamp)
+        return stamp
+    }
+
     fun load(stamp: Stamp): Bitmap? = runCatching {
         BitmapFactory.decodeFile(stamp.path)?.copy(Bitmap.Config.ARGB_8888, false)
     }.getOrNull()

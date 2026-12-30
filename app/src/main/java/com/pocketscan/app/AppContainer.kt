@@ -11,6 +11,7 @@ import com.pocketscan.app.scan.PdfExporter
 import com.pocketscan.app.backup.DriveApi
 import com.pocketscan.app.backup.DriveAuth
 import com.pocketscan.app.backup.DriveBackupManager
+import com.pocketscan.app.data.NamePreferences
 import com.pocketscan.app.stamp.StampStore
 
 /**
@@ -40,11 +41,15 @@ class AppContainer(val context: Context) {
             dao = database.documentDao(),
             imageStore = imageStore,
             processor = processor,
-            pdfExporter = pdfExporter
+            pdfExporter = pdfExporter,
+            namer = namePreferences
         )
     }
 
     val driveBackup: DriveBackupManager by lazy {
-        DriveBackupManager(appContext, repository, driveApi)
+        DriveBackupManager(appContext, repository, driveApi, stampStore)
     }
+
+    /** How new scans are named (Profile → File naming). */
+    val namePreferences: NamePreferences by lazy { NamePreferences(appContext) }
 }

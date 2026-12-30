@@ -23,9 +23,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.withContext
 import java.io.File
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
 import java.util.UUID
 
 /** Progress callback payload for long OCR/export jobs. */
@@ -50,7 +47,9 @@ class DocumentRepository(
     private val dao: DocumentDao,
     private val imageStore: ImageStore,
     private val processor: DocumentProcessor,
-    private val pdfExporter: PdfExporter
+    private val pdfExporter: PdfExporter,
+    /** How new scans are named — set in Profile → File naming. */
+    private val namer: NamePreferences
 ) {
 
     fun documents(query: String): Flow<List<DocumentEntity>> = dao.observeDocuments(query)
@@ -791,9 +790,10 @@ class DocumentRepository(
         dao.refreshMeta(documentId, thumbnail, System.currentTimeMillis())
     }
 
-    private fun defaultName(timestamp: Long): String {
-        val format = SimpleDateFormat("d MMM yyyy, HH:mm", Locale.getDefault())
-        return "Scan ${format.format(Date(timestamp))}"
+    /** The name a new scan gets, following the style chosen in Profile → File naming. */
+    private suspend fun defaultName(timestamp: Long): String {
+        val sequence = runCatching { dao.countDocuments() }.getOrDefault(0)
+        return namer.nameFor(timestamp, sequence)
     }
 
     private fun sanitize(name: String): String =

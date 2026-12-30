@@ -8,6 +8,9 @@ import java.io.FileOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
 
+/** The Google account the backups belong to, so the app can name it instead of saying "connected". */
+data class DriveAccount(val email: String, val displayName: String)
+
 /** One file in the backup area. */
 data class DriveFile(val id: String, val name: String, val modifiedTime: Long, val size: Long)
 
@@ -197,6 +200,19 @@ class DriveApi(private val tokenProvider: () -> String?) {
      * folder be listed. The backup screen shows this so a failure here doesn't need a cable or a
      * Play Console build to explain itself.
      */
+    /** Which Google account the current token belongs to, e.g. for the Profile tab. */
+    fun account(): DriveAccount? = runCatching {
+        val body = request("$BASE/about?fields=user(displayName,emailAddress)", "GET")
+            ?: return null
+        val user = JSONObject(body).optJSONObject("user") ?: return null
+        val email = user.optString("emailAddress")
+        if (email.isBlank()) {
+            null
+        } else {
+            DriveAccount(email = email, displayName = user.optString("displayName"))
+        }
+    }.getOrNull()
+
     fun diagnose(): String {
         val token = tokenProvider()
             ?: return "Not signed in to Google Drive yet."

@@ -3,6 +3,8 @@ package com.pocketscan.app.backup
 import android.content.Context
 import com.pocketscan.app.data.DocumentRepository
 import com.pocketscan.app.data.db.DocumentEntity
+import com.pocketscan.app.stamp.StampKind
+import com.pocketscan.app.stamp.StampStore
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -26,7 +28,8 @@ import java.io.File
 class DriveBackupManager(
     private val context: Context,
     private val repository: DocumentRepository,
-    private val api: DriveApi
+    private val api: DriveApi,
+    private val stampStore: StampStore
 ) {
 
     data class BackupResult(
@@ -143,6 +146,30 @@ class DriveBackupManager(
      * A scan that was deleted locally still shows up, under its id — that is exactly the case
      * where the user wants to remove the leftover from Drive.
      */
+    /** Which Google account this phone is backing up to, as last reported by Google. */
+    var accountEmail: String
+        get() = prefs.getString(KEY_ACCOUNT_EMAIL, "").orEmpty()
+        private set(value) = prefs.edit().putString(KEY_ACCOUNT_EMAIL, value).apply()
+
+    var accountName: String
+        get() = prefs.getString(KEY_ACCOUNT_NAME, "").orEmpty()
+        private set(value) = prefs.edit().putString(KEY_ACCOUNT_NAME, value).apply()
+
+    /**
+     * Asks Google which account the token belongs to and remembers it.
+     *
+     * Runs at most once per session and is free afterwards: Google's answer is cached in the
+     * preferences, so the Profile tab can show "you are backing up to this@gmail.com" without a
+     * network round trip every time it is opened.
+     */
+    suspend fun refreshAccount(force: Boolean = false): String {
+        if (!force && accountEmail.isNotBlank()) return accountEmail
+        val account = api.account() ?: return accountEmail
+        accountEmail = account.email
+        accountName = account.displayName
+        return account.email
+    }
+
     suspend fun listRemote(): RemoteListResult {
         val files = listFiles() ?: return RemoteListResult(
             emptyList(),
@@ -157,7 +184,11 @@ class DriveBackupManager(
             val file = files.firstOrNull { it.id == entry.fileId }
             RemoteBackup(
                 documentId = documentId,
-                name = localNames[documentId] ?: "Scan ${documentId.take(8)}",
+                // Local name wins (it is the newest truth); the name stored in Drive keeps a
+                // scan readable on a phone that no longer has it.
+                name = localNames[documentId]
+                    ?: entry.name.takeIf { it.isNotBlank() }
+                    ?: "Scan ${documentId.take(8)}",
                 updatedAt = entry.updatedAt,
                 sizeBytes = file?.size ?: entry.size
             )
@@ -193,6 +224,28 @@ class DriveBackupManager(
         return "Deleted \"${target.name}\" from Drive"
     }
 
+    /**
+     * Renames a scan both on this phone and in the Drive index, so the two never disagree.
+     *
+     * The zip keeps its generated name — renaming inside Drive is about what the list shows,
+     * and the archive name is what the incremental sync matches on.
+     */
+    suspend fun renameRemote(documentId: String, newName: String): String {
+        val clean = newName.trim()
+        if (clean.isBlank()) return "The name cannot be empty"
+
+        repository.getDocument(documentId)?.let { repository.renameDocument(documentId, clean) }
+
+        val files = listFiles() ?: return "Renamed on this phone only — Drive could not be reached"
+        val indexFile = files.firstOrNull { it.name == INDEX_NAME } ?: return "Renamed on this phone only"
+        val index = readIndex(indexFile) ?: RemoteIndex()
+        val entry = index.documents[documentId] ?: return "Renamed on this phone only"
+
+        index.documents[documentId] = entry.copy(name = clean)
+        writeIndex(index, indexFile.id)
+        return "Renamed to \"$clean\""
+    }
+
     // ------------------------------------------------------------------ backup
 
     suspend fun backup(onProgress: (String) -> Unit = {}): BackupResult {
@@ -215,10 +268,16 @@ class DriveBackupManager(
         var uploaded = 0
         var skipped = 0
         var failed = 0
+        var namesChanged = false
 
         local.forEachIndexed { position, document ->
             val entry = index.documents[document.id]
             if (entry != null && entry.updatedAt == document.updatedAt && entry.size > 0) {
+                // Unchanged scan: no upload, but the name in Drive is kept in step with a rename.
+                if (entry.name != document.name) {
+                    index.documents[document.id] = entry.copy(name = document.name)
+                    namesChanged = true
+                }
                 skipped++
                 return@forEachIndexed
             }
@@ -245,15 +304,22 @@ class DriveBackupManager(
                 index.documents[document.id] = RemoteEntry(
                     fileId = uploadedFile.id,
                     updatedAt = document.updatedAt,
-                    size = 1
+                    size = 1,
+                    name = document.name
                 )
             }
         }
 
-        if (uploaded > 0 || indexFile == null) {
+        if (uploaded > 0 || namesChanged || indexFile == null) {
             writeIndex(index, indexFile?.id)
         }
+
+        // Saved signatures and stamps travel with the scans, so a new phone gets both.
+        onProgress("Syncing signatures and stamps…")
+        runCatching { syncMarks() }
+
         if (failed == 0) lastBackupAt = System.currentTimeMillis()
+        runCatching { refreshAccount() }
 
         return BackupResult(uploaded, skipped, failed, local.size)
     }
@@ -326,9 +392,126 @@ class DriveBackupManager(
             if (ok) restored++ else failed++
         }
 
+        // Signatures and stamps come back too, so a new phone can sign straight away.
+        onProgress("Bringing back signatures and stamps\u2026")
+        runCatching { syncMarks() }
+        runCatching { refreshAccount() }
+
         if (restored > 0) lastBackupAt = System.currentTimeMillis()
         return RestoreResult(restored, skipped, failed)
     }
+
+    // -------------------------------------------------------------------- marks
+
+    data class MarksResult(val uploaded: Int, val downloaded: Int, val error: String? = null)
+
+    /**
+     * Saved signatures and stamps, synced in both directions.
+     *
+     * They live next to the scans in the same hidden folder, as `mark-<id>.png` plus a small
+     * `pocketscan-marks.json` that carries the name and kind — so a stamp made on one phone
+     * appears on the next one, and nothing is re-uploaded that Drive already has.
+     */
+    suspend fun syncMarks(): MarksResult {
+        val files = listFiles() ?: return MarksResult(0, 0, "Couldn't reach Google Drive")
+        val marksIndexFile = files.firstOrNull { it.name == MARKS_INDEX_NAME }
+        val marksIndex = readMarksIndex(marksIndexFile)
+        val remoteMarks = files.filter { it.name.startsWith(MARK_PREFIX) }
+
+        val local = stampStore.list()
+        var uploaded = 0
+        var downloaded = 0
+
+        // this phone → Drive
+        for (stamp in local) {
+            val fileName = "$MARK_PREFIX${stamp.id}.png"
+            if (remoteMarks.any { it.name == fileName }) continue
+            val bytes = stampStore.readBytes(stamp) ?: continue
+            val temp = File(cacheDir(), fileName)
+            if (!runCatching { temp.writeBytes(bytes) }.isSuccess) continue
+            val result = api.uploadNew(fileName, PNG_MIME, temp)
+            temp.delete()
+            if (result != null) {
+                uploaded++
+                marksIndex[stamp.id] = MarkEntry(stamp.name, stamp.kind.name, stamp.createdAt)
+            }
+        }
+
+        // Drive → this phone
+        for ((id, entry) in marksIndex) {
+            if (local.any { it.id == id }) continue
+            val remote = remoteMarks.firstOrNull { it.name == "$MARK_PREFIX$id.png" } ?: continue
+            val temp = File(cacheDir(), "download-$id.png")
+            val ok = api.download(remote.id, temp)
+            val bytes = if (ok) runCatching { temp.readBytes() }.getOrNull() else null
+            temp.delete()
+            if (bytes == null) continue
+            val restored = stampStore.restore(
+                id = id,
+                name = entry.name,
+                kind = StampKind.fromName(entry.kind),
+                bytes = bytes,
+                createdAt = entry.createdAt
+            )
+            if (restored != null) downloaded++
+        }
+
+        if (uploaded > 0 || (marksIndexFile == null && marksIndex.isNotEmpty())) {
+            writeMarksIndex(marksIndex, marksIndexFile?.id)
+        }
+        return MarksResult(uploaded, downloaded)
+    }
+
+    private fun readMarksIndex(file: DriveFile?): MutableMap<String, MarkEntry> {
+        val result = LinkedHashMap<String, MarkEntry>()
+        if (file == null) return result
+        val target = File(cacheDir(), "marks-index.json")
+        if (!api.download(file.id, target)) return result
+        val json = runCatching { JSONObject(target.readText()) }.getOrNull()
+        target.delete()
+        val marks = json?.optJSONArray("marks") ?: return result
+        for (position in 0 until marks.length()) {
+            val item = marks.optJSONObject(position) ?: continue
+            val id = item.optString("id")
+            if (id.isBlank()) continue
+            result[id] = MarkEntry(
+                name = item.optString("name"),
+                kind = item.optString("kind"),
+                createdAt = item.optLong("createdAt")
+            )
+        }
+        return result
+    }
+
+    private fun writeMarksIndex(marks: Map<String, MarkEntry>, existingId: String?) {
+        val json = JSONObject().apply {
+            put("version", 1)
+            put("marks", JSONArray().apply {
+                marks.forEach { (id, entry) ->
+                    put(JSONObject().apply {
+                        put("id", id)
+                        put("name", entry.name)
+                        put("kind", entry.kind)
+                        put("createdAt", entry.createdAt)
+                    })
+                }
+            })
+        }
+        val file = File(cacheDir(), MARKS_INDEX_NAME)
+        runCatching { file.writeText(json.toString()) }
+        if (existingId.isNullOrBlank()) {
+            api.uploadNew(MARKS_INDEX_NAME, JSON_MIME, file)
+        } else {
+            api.update(existingId, JSON_MIME, file)
+        }
+        file.delete()
+    }
+
+    private data class MarkEntry(
+        val name: String,
+        val kind: String,
+        val createdAt: Long
+    )
 
     // ------------------------------------------------------------------ helpers
 
@@ -392,7 +575,8 @@ class DriveBackupManager(
                 index.documents[id] = RemoteEntry(
                     fileId = item.optString("fileId"),
                     updatedAt = item.optLong("updatedAt"),
-                    size = item.optLong("size")
+                    size = item.optLong("size"),
+                    name = item.optString("name")
                 )
             }
         }
@@ -410,6 +594,7 @@ class DriveBackupManager(
                         put("fileId", entry.fileId)
                         put("updatedAt", entry.updatedAt)
                         put("size", entry.size)
+                        put("name", entry.name)
                     })
                 }
             })
@@ -429,7 +614,13 @@ class DriveBackupManager(
     private fun cacheDir(): File =
         File(context.cacheDir, "drive").apply { if (!exists()) mkdirs() }
 
-    private data class RemoteEntry(val fileId: String, val updatedAt: Long, val size: Long)
+    private data class RemoteEntry(
+        val fileId: String,
+        val updatedAt: Long,
+        val size: Long,
+        /** The scan's name at backup time — keeps Drive readable on a phone without the scan. */
+        val name: String = ""
+    )
 
     private class RemoteIndex {
         val documents = LinkedHashMap<String, RemoteEntry>()
@@ -442,7 +633,12 @@ class DriveBackupManager(
         const val KEY_SIGNED_IN = "signed_in"
         const val KEY_MODE = "mode"
         const val INDEX_NAME = "pocketscan-index.json"
+        const val MARKS_INDEX_NAME = "pocketscan-marks.json"
+        const val MARK_PREFIX = "mark-"
+        const val KEY_ACCOUNT_EMAIL = "account_email"
+        const val KEY_ACCOUNT_NAME = "account_name"
         const val ZIP_MIME = "application/zip"
         const val JSON_MIME = "application/json"
+        const val PNG_MIME = "image/png"
     }
 }

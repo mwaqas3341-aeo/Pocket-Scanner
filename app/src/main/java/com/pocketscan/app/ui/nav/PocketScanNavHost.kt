@@ -35,6 +35,8 @@ import com.pocketscan.app.ui.capture.CaptureScreen
 import com.pocketscan.app.ui.components.HomeTab
 import com.pocketscan.app.ui.containerFactory
 import com.pocketscan.app.ui.crop.CropFilterScreen
+import com.pocketscan.app.ui.drive.DriveFilesScreen
+import com.pocketscan.app.ui.profile.NamingScreen
 import com.pocketscan.app.ui.currentContainer
 import com.pocketscan.app.ui.document.DocumentScreen
 import com.pocketscan.app.ui.library.LibraryScreen
@@ -52,8 +54,10 @@ import com.pocketscan.app.update.UpdateViewModel
 
 object Routes {
     const val HOME = "home"
+    const val DRIVE_FILES = "drive"
     const val TOOLS = "tools"
     const val PROFILE = "profile"
+    const val NAMING = "naming"
     const val MERGE = "merge"
     const val PDF = "pdf"
     const val CAPTURE = "capture?docId={docId}&mode={mode}"
@@ -153,6 +157,7 @@ fun PocketScanNavHost() {
     fun selectTab(tab: HomeTab) {
         val route = when (tab) {
             HomeTab.HOME -> Routes.HOME
+            HomeTab.DRIVE -> Routes.DRIVE_FILES
             HomeTab.TOOLS -> Routes.TOOLS
             HomeTab.PROFILE -> Routes.PROFILE
         }
@@ -168,7 +173,7 @@ fun PocketScanNavHost() {
 
             ToolId.MERGE -> navController.navigate(Routes.MERGE)
             ToolId.EXTRACT_PDF -> navController.navigate(Routes.PDF)
-            ToolId.DRIVE -> navController.navigate(Routes.BACKUP)
+            ToolId.DRIVE -> navController.navigate(Routes.DRIVE_FILES)
             ToolId.UPDATE -> updateViewModel.checkNow()
         }
     }
@@ -205,6 +210,19 @@ fun PocketScanNavHost() {
                 ProfileScreen(
                     onOpenBackup = { navController.navigate(Routes.BACKUP) },
                     onCheckForUpdates = { updateViewModel.checkNow() },
+                    onOpenNaming = { navController.navigate(Routes.NAMING) },
+                    onOpenDriveFiles = { selectTab(HomeTab.DRIVE) },
+                    onSelectTab = { tab -> selectTab(tab) }
+                )
+            }
+
+            composable(Routes.NAMING) {
+                NamingScreen(onBack = { navController.popBackStack() })
+            }
+
+            composable(Routes.DRIVE_FILES) {
+                DriveFilesScreen(
+                    onOpenBackup = { navController.navigate(Routes.BACKUP) },
                     onSelectTab = { tab -> selectTab(tab) }
                 )
             }

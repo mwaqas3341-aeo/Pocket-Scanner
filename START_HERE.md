@@ -238,7 +238,14 @@ The bottom of the screen has **Home · Tools · Profile**. Nothing is hidden beh
 | Extract PDF pages | Pick a PDF, tick the pages, they become a new scan |
 | Google Drive | Backup, restore, and **delete a scan from Drive** if the wrong one went up |
 
-**Profile** shows which Google account the backups go to, when the last backup ran, how many scans and pages you have, the space they use, the automatic-backup switch and the version.
+**Drive** is the new tab after Home: it lists **every file that has been uploaded**, newest first, with its name, date and size. Each row has a pencil (rename) and a bin (delete from Drive). Deleting there never touches the scan on your phone. If nothing is connected yet, the tab offers you the backup settings instead.
+
+**Profile** shows **which Gmail account** the backups go to (the address, exactly as Google reports it), when the last backup ran, how many scans and pages you have, the space they use, and two extras:
+
+* **Drive files** — jumps to the Drive tab.
+* **File naming** — what new scans are called. Choose *date and time* ("Scan 30 Dec 2026, 15:21"), *date only*, or a *numbered series* ("Invoice 001, Invoice 002, …"), type your own word in front, and pick one of three date formats. The card at the top shows the exact name the next scan will get.
+
+Signatures and stamps are backed up with your scans, so a new phone gets them back when you tap **Restore**.
 
 Undo and redo are in the top bar of the page editor (the curved arrows). The tick saves.
 
