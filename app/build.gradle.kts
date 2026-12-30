@@ -6,8 +6,8 @@ plugins {
 }
 
 // Version can be overridden by CI: ./gradlew assembleRelease -PpsVersionName=1.1.0 -PpsVersionCode=7
-val appVersionName: String = (project.findProperty("psVersionName") as String?) ?: "1.4.0"
-val appVersionCode: Int = ((project.findProperty("psVersionCode") as String?) ?: "10").toIntOrNull() ?: 1
+val appVersionName: String = (project.findProperty("psVersionName") as String?) ?: "1.4.1"
+val appVersionCode: Int = ((project.findProperty("psVersionCode") as String?) ?: "11").toIntOrNull() ?: 1
 
 // Release signing: enabled automatically when a keystore is present.
 //   CI  -> decodes secrets.KEYSTORE_BASE64 to keystore/release.jks and sets PS_KEYSTORE_PATH
@@ -113,6 +113,8 @@ dependencies {
     implementation(libs.androidx.camera.view)
 
     implementation(libs.mlkit.text.recognition)
+    // Google sign-in for the Drive backup — requests only the drive.appdata scope
+    implementation(libs.play.services.auth)
 
     implementation(libs.coil.compose)
     implementation(libs.androidx.exifinterface)

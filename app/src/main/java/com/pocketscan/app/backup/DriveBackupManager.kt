@@ -1,0 +1,332 @@
+package com.pocketscan.app.backup
+
+import android.content.Context
+import com.pocketscan.app.data.DocumentRepository
+import com.pocketscan.app.data.db.DocumentEntity
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+
+/**
+ * Backup and restore of every scan into the user's own Google Drive.
+ *
+ * **Where it goes:** the hidden `appDataFolder`. Nobody browsing their Drive sees these files,
+ * and PocketScan cannot see any of their real Drive content either — the `drive.appdata` scope
+ * is limited to files this app created.
+ *
+ * **How it stays incremental:** one `pocketscan-index.json` in that folder records, per scan,
+ * its `updatedAt` and the Drive file it lives in. A backup therefore uploads only the scans
+ * whose `updatedAt` changed — a 40-scan library with one new page uploads one file. The zips
+ * themselves are written by [DocumentArchive]; the copy is byte-for-byte (`original` and
+ * `processed` JPEGs are stored as they are, not re-encoded).
+ *
+ * **Restore** pulls the index, then downloads only the scans this phone does not have. Document
+ * and page ids are preserved, so a phone that restores and then backs up again moves no data.
+ */
+class DriveBackupManager(
+    private val context: Context,
+    private val repository: DocumentRepository,
+    private val api: DriveApi
+) {
+
+    data class BackupResult(
+        val uploaded: Int,
+        val skipped: Int,
+        val failed: Int,
+        val total: Int,
+        val error: String? = null
+    ) {
+        val message: String
+            get() = error ?: when {
+                total == 0 -> "Nothing to back up yet"
+                uploaded == 0 -> "Already up to date — $skipped scan(s) unchanged"
+                failed == 0 -> "Backed up $uploaded scan(s)"
+                else -> "Backed up $uploaded scan(s), $failed failed"
+            }
+    }
+
+    data class RestoreResult(
+        val restored: Int,
+        val skipped: Int,
+        val failed: Int,
+        val error: String? = null
+    ) {
+        val message: String
+            get() = error ?: when {
+                restored > 0 -> "Restored $restored scan(s) from Drive"
+                failed > 0 -> "Nothing restored — $failed file(s) could not be read"
+                else -> "Already in sync — no new scans in Drive"
+            }
+    }
+
+    private val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+
+    var autoBackup: Boolean
+        get() = prefs.getBoolean(KEY_AUTO, true)
+        set(value) = prefs.edit().putBoolean(KEY_AUTO, value).apply()
+
+    var lastBackupAt: Long
+        get() = prefs.getLong(KEY_LAST_BACKUP, 0L)
+        private set(value) = prefs.edit().putLong(KEY_LAST_BACKUP, value).apply()
+
+    var signedIn: Boolean
+        get() = prefs.getBoolean(KEY_SIGNED_IN, false)
+        private set(value) = prefs.edit().putBoolean(KEY_SIGNED_IN, value).apply()
+
+    fun markSignedOut() {
+        signedIn = false
+    }
+
+    fun markSignedIn() {
+        signedIn = true
+    }
+
+    // ------------------------------------------------------------------ backup
+
+    suspend fun backup(onProgress: (String) -> Unit = {}): BackupResult {
+        val local = repository.allDocuments()
+        if (local.isEmpty()) return BackupResult(0, 0, 0, 0)
+
+        onProgress("Checking what is already in Drive…")
+        val remoteFiles = api.list() ?: return BackupResult(
+            uploaded = 0,
+            skipped = 0,
+            failed = 0,
+            total = local.size,
+            error = "Couldn't reach Google Drive — check your connection"
+        )
+
+        val indexFile = remoteFiles.firstOrNull { it.name == INDEX_NAME }
+        val index = indexFile?.let { readIndex(it) } ?: RemoteIndex()
+        signedIn = true
+
+        var uploaded = 0
+        var skipped = 0
+        var failed = 0
+
+        local.forEachIndexed { position, document ->
+            val entry = index.documents[document.id]
+            if (entry != null && entry.updatedAt == document.updatedAt && entry.size > 0) {
+                skipped++
+                return@forEachIndexed
+            }
+
+            onProgress("Uploading ${document.name} (${position + 1} of ${local.size})…")
+            val zip = buildArchive(document) ?: run {
+                failed++
+                return@forEachIndexed
+            }
+
+            val fileName = archiveName(document.id)
+            val uploadedFile = if (entry?.fileId.isNullOrBlank()) {
+                api.uploadNew(fileName, ZIP_MIME, zip)
+            } else {
+                val updated = api.update(entry.fileId, ZIP_MIME, zip)
+                if (updated) DriveFile(entry.fileId, fileName, 0L, zip.length()) else null
+            }
+            zip.delete()
+
+            if (uploadedFile == null) {
+                failed++
+            } else {
+                uploaded++
+                index.documents[document.id] = RemoteEntry(
+                    fileId = uploadedFile.id,
+                    updatedAt = document.updatedAt,
+                    size = 1
+                )
+            }
+        }
+
+        if (uploaded > 0 || indexFile == null) {
+            writeIndex(index, indexFile?.id)
+        }
+        if (failed == 0) lastBackupAt = System.currentTimeMillis()
+
+        return BackupResult(uploaded, skipped, failed, local.size)
+    }
+
+    // ------------------------------------------------------------------ restore
+
+    suspend fun restore(onProgress: (String) -> Unit = {}): RestoreResult {
+        onProgress("Reading the backup index…")
+        val remoteFiles = api.list() ?: return RestoreResult(
+            restored = 0,
+            skipped = 0,
+            failed = 0,
+            error = "Couldn't reach Google Drive — check your connection"
+        )
+        val indexFile = remoteFiles.firstOrNull { it.name == INDEX_NAME }
+            ?: return RestoreResult(0, 0, 0, error = "No PocketScan backup found in this account")
+        val index = readIndex(indexFile) ?: return RestoreResult(
+            restored = 0,
+            skipped = 0,
+            failed = 0,
+            error = "The backup index in Drive could not be read"
+        )
+
+        val byId = remoteFiles.associateBy { it.id }
+        var restored = 0
+        var skipped = 0
+        var failed = 0
+
+        index.documents.entries.forEachIndexed { position, (documentId, entry) ->
+            if (repository.documentExists(documentId)) {
+                skipped++
+                return@forEachIndexed
+            }
+            val remote = byId[entry.fileId] ?: run {
+                failed++
+                return@forEachIndexed
+            }
+
+            onProgress("Downloading scan ${position + 1} of ${index.documents.size}…")
+            val zip = File(cacheDir(), "restore-${documentId.take(8)}.zip")
+            if (!api.download(remote.id, zip)) {
+                failed++
+                return@forEachIndexed
+            }
+
+            val manifestJson = DocumentArchive.readManifest(zip)
+            val manifest = manifestJson?.let { DocumentArchive.parseManifest(it) }
+            if (manifest == null || manifest.pages.isEmpty()) {
+                failed++
+                zip.delete()
+                return@forEachIndexed
+            }
+
+            val unpacked = File(cacheDir(), "restore-${documentId.take(8)}")
+            unpacked.deleteRecursively()
+            val names = DocumentArchive.extract(zip, unpacked)
+            val ok = if (names.isEmpty()) {
+                false
+            } else {
+                repository.restoreDocument(manifest) { entryName ->
+                    File(unpacked, entryName).takeIf { it.exists() }?.readBytes()
+                }
+            }
+
+            unpacked.deleteRecursively()
+            zip.delete()
+            if (ok) restored++ else failed++
+        }
+
+        if (restored > 0) lastBackupAt = System.currentTimeMillis()
+        return RestoreResult(restored, skipped, failed)
+    }
+
+    // ------------------------------------------------------------------ helpers
+
+    private suspend fun buildArchive(document: DocumentEntity): File? = runCatching {
+        val pages = repository.userPages(document.id)
+        if (pages.isEmpty()) return@runCatching null
+
+        val manifestPages = ArrayList<DocumentArchive.ManifestPage>(pages.size)
+        val images = ArrayList<Pair<String, File>>(pages.size * 2)
+
+        pages.forEachIndexed { index, page ->
+            val originalEntry = page.originalPath.substringAfterLast('/')
+            val processedEntry = page.processedPath?.substringAfterLast('/')
+
+            images += originalEntry to File(page.originalPath)
+            if (processedEntry != null && page.processedPath != null) {
+                images += processedEntry to File(page.processedPath)
+            }
+
+            manifestPages += DocumentArchive.ManifestPage(
+                id = page.id,
+                position = index,
+                originalEntry = originalEntry,
+                processedEntry = processedEntry,
+                filter = page.filter,
+                quad = page.quad,
+                brightness = page.brightness,
+                contrast = page.contrast,
+                detail = page.detail,
+                ocrText = page.ocrText,
+                ocrWords = page.ocrWords,
+                ocrSource = page.ocrSourcePath
+            )
+        }
+
+        val manifest = DocumentArchive.manifestOf(
+            documentId = document.id,
+            name = document.name,
+            createdAt = document.createdAt,
+            updatedAt = document.updatedAt,
+            pages = manifestPages
+        )
+
+        val zip = File(cacheDir(), archiveName(document.id))
+        if (!DocumentArchive.write(zip, manifest, images)) null else zip
+    }.getOrNull()
+
+    private fun readIndex(file: DriveFile): RemoteIndex? {
+        val target = File(cacheDir(), "index-${file.id.take(8)}.json")
+        if (!api.download(file.id, target)) return null
+        val json = runCatching { JSONObject(target.readText()) }.getOrNull()
+        target.delete()
+        if (json == null) return null
+
+        val index = RemoteIndex()
+        val documents = json.optJSONArray("documents") ?: JSONArray()
+        for (position in 0 until documents.length()) {
+            val item = documents.optJSONObject(position)
+            val id = item?.optString("id").orEmpty()
+            if (item != null && id.isNotBlank()) {
+                index.documents[id] = RemoteEntry(
+                    fileId = item.optString("fileId"),
+                    updatedAt = item.optLong("updatedAt"),
+                    size = item.optLong("size")
+                )
+            }
+        }
+        return index
+    }
+
+    private fun writeIndex(index: RemoteIndex, existingId: String?) {
+        val json = JSONObject().apply {
+            put("version", 1)
+            put("updatedAt", System.currentTimeMillis())
+            put("documents", JSONArray().apply {
+                index.documents.forEach { (id, entry) ->
+                    put(JSONObject().apply {
+                        put("id", id)
+                        put("fileId", entry.fileId)
+                        put("updatedAt", entry.updatedAt)
+                        put("size", entry.size)
+                    })
+                }
+            })
+        }
+        val file = File(cacheDir(), INDEX_NAME)
+        file.writeText(json.toString())
+        if (existingId.isNullOrBlank()) {
+            api.uploadNew(INDEX_NAME, JSON_MIME, file)
+        } else {
+            api.update(existingId, JSON_MIME, file)
+        }
+        file.delete()
+    }
+
+    private fun archiveName(documentId: String) = "scan-$documentId.zip"
+
+    private fun cacheDir(): File =
+        File(context.cacheDir, "drive").apply { if (!exists()) mkdirs() }
+
+    private data class RemoteEntry(val fileId: String, val updatedAt: Long, val size: Long)
+
+    private class RemoteIndex {
+        val documents = LinkedHashMap<String, RemoteEntry>()
+    }
+
+    private companion object {
+        const val PREFS = "pocketscan_drive"
+        const val KEY_AUTO = "auto_backup"
+        const val KEY_LAST_BACKUP = "last_backup_at"
+        const val KEY_SIGNED_IN = "signed_in"
+        const val INDEX_NAME = "pocketscan-index.json"
+        const val ZIP_MIME = "application/zip"
+        const val JSON_MIME = "application/json"
+    }
+}

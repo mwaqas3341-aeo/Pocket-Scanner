@@ -15,6 +15,7 @@ import com.pocketscan.app.scan.NormQuad
 import com.pocketscan.app.scan.PdfExporter
 import com.pocketscan.app.scan.PdfPage
 import com.pocketscan.app.scan.ScanFilter
+import com.pocketscan.app.backup.DocumentArchive
 import com.pocketscan.app.scan.ShareQuality
 import com.pocketscan.app.stamp.StampPlacement
 import com.pocketscan.app.stamp.StampRenderer
@@ -241,6 +242,76 @@ class DocumentRepository(
 
     suspend fun userPages(documentId: String): List<PageEntity> = withContext(Dispatchers.IO) {
         dao.getPages(documentId)
+    }
+
+    suspend fun allDocuments(): List<DocumentEntity> = withContext(Dispatchers.IO) {
+        dao.getAllDocuments()
+    }
+
+    suspend fun documentExists(documentId: String): Boolean = withContext(Dispatchers.IO) {
+        dao.getDocument(documentId) != null
+    }
+
+    /**
+     * Recreates one scan from a Drive backup.
+     *
+     * Document and page ids are **kept**, so a backup stays incremental: the next run compares
+     * updatedAt values instead of re-uploading everything. [bytesFor] reads a page image out of
+     * the unpacked archive by its entry name.
+     */
+    suspend fun restoreDocument(
+        restored: DocumentArchive.RestoredDocument,
+        bytesFor: (String) -> ByteArray?
+    ): Boolean = withContext(Dispatchers.IO) {
+        if (restored.id.isBlank() || restored.pages.isEmpty()) return@withContext false
+        if (dao.getDocument(restored.id) != null) return@withContext false
+
+        dao.upsertDocument(
+            DocumentEntity(
+                id = restored.id,
+                name = restored.name.ifBlank { "Restored scan" },
+                createdAt = restored.createdAt.takeIf { it > 0 } ?: System.currentTimeMillis(),
+                updatedAt = restored.updatedAt.takeIf { it > 0 } ?: System.currentTimeMillis(),
+                pageCount = restored.pages.size,
+                thumbnailPath = null,
+                ocrText = null
+            )
+        )
+
+        var written = 0
+        restored.pages.forEach { page ->
+            val originalBytes = bytesFor(page.originalEntry) ?: return@forEach
+            val originalPath = imageStore.writeRaw(restored.id, page.originalEntry, originalBytes)
+            val processedPath = page.processedEntry
+                ?.let { entry -> bytesFor(entry)?.let { imageStore.writeRaw(restored.id, entry, it) } }
+
+            dao.upsertPage(
+                PageEntity(
+                    id = page.id,
+                    documentId = restored.id,
+                    position = page.position,
+                    originalPath = originalPath,
+                    processedPath = processedPath,
+                    quad = page.quad,
+                    filter = page.filter,
+                    ocrText = page.ocrText,
+                    ocrWords = page.ocrWords,
+                    ocrSourcePath = page.ocrSource,
+                    brightness = page.brightness,
+                    contrast = page.contrast,
+                    detail = page.detail
+                )
+            )
+            written++
+        }
+
+        if (written == 0) {
+            dao.deleteDocument(restored.id)
+            return@withContext false
+        }
+        refreshDocumentText(restored.id)
+        refreshMeta(restored.id)
+        true
     }
 
     suspend fun page(pageId: String): PageEntity? = withContext(Dispatchers.IO) {

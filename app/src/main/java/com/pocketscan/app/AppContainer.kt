@@ -8,6 +8,9 @@ import com.pocketscan.app.ocr.OcrEngine
 import com.pocketscan.app.scan.DocumentProcessor
 import com.pocketscan.app.scan.ImageStore
 import com.pocketscan.app.scan.PdfExporter
+import com.pocketscan.app.backup.DriveApi
+import com.pocketscan.app.backup.DriveAuth
+import com.pocketscan.app.backup.DriveBackupManager
 import com.pocketscan.app.stamp.StampStore
 
 /**
@@ -28,6 +31,10 @@ class AppContainer(val context: Context) {
     /** Saved stamps and signatures (files, not rows — no schema change needed). */
     val stampStore: StampStore by lazy { StampStore(appContext) }
 
+    /** Google Drive: sign-in, the REST calls, and the backup/restore logic on top. */
+    val driveAuth: DriveAuth by lazy { DriveAuth(appContext) }
+    val driveApi: DriveApi by lazy { DriveApi { driveAuth.cachedToken() } }
+
     val repository: DocumentRepository by lazy {
         DocumentRepository(
             dao = database.documentDao(),
@@ -35,5 +42,9 @@ class AppContainer(val context: Context) {
             processor = processor,
             pdfExporter = pdfExporter
         )
+    }
+
+    val driveBackup: DriveBackupManager by lazy {
+        DriveBackupManager(appContext, repository, driveApi)
     }
 }

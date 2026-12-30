@@ -23,6 +23,9 @@ import com.pocketscan.app.ui.crop.CropFilterScreen
 import com.pocketscan.app.ui.document.DocumentScreen
 import com.pocketscan.app.ui.library.LibraryScreen
 import com.pocketscan.app.ui.ocr.OcrScreen
+import com.pocketscan.app.ui.currentContainer
+import com.pocketscan.app.ui.backup.BackupScreen
+import com.pocketscan.app.ui.backup.BackupViewModel
 import com.pocketscan.app.ui.stamp.StampScreen
 import com.pocketscan.app.ui.update.UpdateAvailableDialog
 import com.pocketscan.app.ui.update.UpdateCheckDialog
@@ -35,6 +38,7 @@ object Routes {
     const val CROP = "crop/{pageId}?docId={docId}&chain={chain}"
     const val OCR = "ocr/{docId}"
     const val STAMP = "stamp/{pageId}?docId={docId}"
+    const val BACKUP = "backup"
 
     fun capture(documentId: String? = null): String =
         if (documentId == null) "capture" else "capture?docId=$documentId"
@@ -53,6 +57,7 @@ object Routes {
 @Composable
 fun PocketScanNavHost() {
     val navController = rememberNavController()
+    val container = currentContainer()
 
     val updateViewModel: UpdateViewModel = viewModel(
         factory = containerFactory<UpdateViewModel> { container ->
@@ -62,6 +67,18 @@ fun PocketScanNavHost() {
     val updateState by updateViewModel.state.collectAsStateWithLifecycle()
 
     LaunchedEffect(Unit) { updateViewModel.checkIfDue() }
+
+    // Automatic Drive backup lives here, at the app shell, so it keeps watching the library
+    // whichever screen is open. It stays silent unless an account is already connected.
+    val backupViewModel: BackupViewModel = viewModel(
+        key = "backup-auto",
+        factory = containerFactory<BackupViewModel> { container ->
+            BackupViewModel(container.driveAuth, container.driveBackup)
+        }
+    )
+    LaunchedEffect(Unit) {
+        backupViewModel.startAutoBackup(container.repository.documents(""))
+    }
 
     // Also look for a new release whenever the app comes back to the foreground — that is
     // when users expect the "update available" popup to appear.
@@ -88,7 +105,8 @@ fun PocketScanNavHost() {
                     onEditPage = { pageId, documentId ->
                         navController.navigate(Routes.crop(pageId, documentId, chain = true))
                     },
-                    onCheckForUpdates = { updateViewModel.checkNow() }
+                    onCheckForUpdates = { updateViewModel.checkNow() },
+                    onOpenBackup = { navController.navigate(Routes.BACKUP) }
                 )
             }
 
@@ -133,6 +151,10 @@ fun PocketScanNavHost() {
                         navController.navigate(Routes.stamp(pageId, documentId))
                     }
                 )
+            }
+
+            composable(Routes.BACKUP) {
+                BackupScreen(onBack = { navController.popBackStack() })
             }
 
             composable(

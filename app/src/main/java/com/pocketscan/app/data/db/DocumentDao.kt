@@ -39,6 +39,10 @@ interface DocumentDao {
     @Query("SELECT * FROM documents WHERE id = :id")
     fun observeDocument(id: String): Flow<DocumentEntity?>
 
+    /** Every document — used by the Drive backup to compare against what is already uploaded. */
+    @Query("SELECT * FROM documents ORDER BY updatedAt DESC")
+    suspend fun getAllDocuments(): List<DocumentEntity>
+
     @Query("SELECT * FROM documents WHERE id = :id")
     suspend fun getDocument(id: String): DocumentEntity?
 

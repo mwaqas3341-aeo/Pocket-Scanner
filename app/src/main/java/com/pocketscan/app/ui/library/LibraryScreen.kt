@@ -30,6 +30,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Info
@@ -91,7 +92,8 @@ fun LibraryScreen(
     onOpenDocument: (String) -> Unit,
     onNewScan: () -> Unit,
     onEditPage: (pageId: String, documentId: String) -> Unit,
-    onCheckForUpdates: () -> Unit = {}
+    onCheckForUpdates: () -> Unit = {},
+    onOpenBackup: () -> Unit = {}
 ) {
     val viewModel: LibraryViewModel = viewModel(
         factory = containerFactory<LibraryViewModel> { container ->
@@ -204,6 +206,16 @@ fun LibraryScreen(
                                 expanded = appMenuOpen,
                                 onDismissRequest = { appMenuOpen = false }
                             ) {
+                                DropdownMenuItem(
+                                    text = { Text("Google Drive backup") },
+                                    leadingIcon = {
+                                        Icon(Icons.Filled.CloudUpload, contentDescription = null)
+                                    },
+                                    onClick = {
+                                        appMenuOpen = false
+                                        onOpenBackup()
+                                    }
+                                )
                                 DropdownMenuItem(
                                     text = { Text("Check for updates") },
                                     leadingIcon = {

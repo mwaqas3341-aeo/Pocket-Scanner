@@ -72,6 +72,18 @@ class ImageStore(private val context: Context) {
         return file
     }
 
+    /**
+     * Writes raw bytes (a page JPEG restored from a backup) into the document folder under the
+     * exact file name the page row will point at.
+     */
+    fun writeRaw(documentId: String, fileName: String, bytes: ByteArray): String {
+        val dir = documentDir(documentId)
+        if (!dir.exists()) dir.mkdirs()
+        val file = File(dir, fileName)
+        FileOutputStream(file).use { out -> out.write(bytes) }
+        return file.absolutePath
+    }
+
     fun loadBitmap(path: String?, maxDimension: Int = 0): Bitmap? {
         if (path.isNullOrBlank()) return null
         val file = File(path)
