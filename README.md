@@ -25,6 +25,30 @@ on-device ML Kit OCR.
 OCR results are cached per page against the exact image file, so re-cropping a page
 automatically invalidates and refreshes its text instead of showing stale results.
 
+## Correcting the text actually corrects the document
+
+OCR makes mistakes — a `0` read as `O`, a total read as `1,234` instead of `1.284` — so the
+extracted text is **editable**, one text field per page. An edit is not a scratchpad:
+
+| What changes | How |
+|---|---|
+| The page's stored text | `DocumentRepository.updatePageText` writes the corrected string onto the page row |
+| The document's searchable text | `refreshDocumentText` rebuilds it immediately — library search and the document screen use the new wording |
+| The searchable PDF | the page is marked *edited* (text kept, word boxes dropped, see `PageEntity.isTextEdited`); the text layer for that page is laid out as invisible wrapped lines instead of per-word boxes |
+| The `.txt` / `.txt` share / Copy / Share | all read the edited text |
+
+Saving is **debounced while you type** (700 ms) and flushed again on Back, on Copy/.txt/Share
+and on the toolbar save button, so nothing typed is ever lost. Re-running OCR is the only
+action that deliberately throws edits away, and it asks nothing — it is the "start over"
+button.
+
+<img src="docs/ocr-editable-text.png" width="330" alt="Editable extracted text screen">
+
+*Why edits drop the word boxes:* the boxes describe where the recogniser saw each word in the
+image; a corrected sentence has different words in a different order, so keeping the old boxes
+would put the **old** text in the PDF's text layer. Untouched pages keep their precise layer —
+only edited pages fall back to line layout.
+
 ---
 
 ## What's already implemented
@@ -44,10 +68,12 @@ automatically invalidates and refreshes its text instead of showing stale result
          (new pages start on **Magic Color**, like CamScanner). Filters run *after* the perspective crop, so only pixels inside the four corners are ever processed or saved |
 | **Rotation** | 90° rotate baked into the stored original |
 | **Documents** | Multi-page documents, reorder, delete pages, rename, delete document, thumbnails, per-page "text ✓" badge |
-| **Searchable PDF** | Image + invisible text layer, built from per-word OCR boxes (`PdfPage` in `PdfExporter`) |
+| **Searchable PDF** | Image + invisible text layer, built from per-word OCR boxes (`PdfPage` in `PdfExporter`); pages whose text was hand-edited fall back to invisible line layout so they stay searchable |
 | **Searchable JPG** | Per-page export with text in EXIF + `.txt` sidecars, shared straight into Drive/Files/email |
 | **OCR** | ML Kit on-device (offline, no key, no per-scan cost), per-page cache, progress UI, re-run |
+| **Editable OCR text** | One text field per page; edits save themselves (debounced) into the page and the document, so search, the PDF text layer and exports all use the corrected wording |
 | **Library** | Search across document names, aggregate text **and individual pages** |
+| **Update check wording** | One voice: "Checking for updates from the developer…", then a plain result ("You're up to date", "An update is available: version X"), with the raw endpoint lines kept below under *Connection details* for troubleshooting |
 | **Tests** | JVM unit tests for the quad codec and the OCR word-box codec (`app/src/test`) |
 | **Updates** | App checks GitHub Releases on launch **and on every return to the foreground**, offers **Update now / Later**, downloads the APK in-app and opens the installer (browser fallback); "Later" remembers that version |
 | **CI/CD** | GitHub Actions: every push builds + tests, every `v*` tag publishes a signed APK release |
@@ -276,7 +302,7 @@ interface, with local ZIP export as the offline fallback.
 ### Next improvements
 
 1. **Learned page detection** — swap `QuadDetector` for a TFLite HED/U²-Net model for busy backgrounds.
-2. **Better text-layer fidelity** — use line-level boxes + a fitted font metric instead of word boxes for pixel-perfect selection highlighting.
+2. **Better text-layer fidelity** — use line-level boxes + a fitted font metric instead of word boxes for pixel-perfect selection highlighting, and keep highlighting accurate on hand-edited pages (today they get line layout rather than per-word boxes).
 3. **Writing the PDF with PdfBox/iText** — enables real PDF metadata (title, author) and embedded fonts.
 4. **i18n** — UI strings are inline Kotlin for now; move them to `strings.xml` before shipping.
 5. **More tests** — repository reordering, Otsu threshold, EXIF write/read round-trip.

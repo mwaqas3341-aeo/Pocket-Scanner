@@ -68,7 +68,11 @@ class UpdateViewModel(private val context: Context) : ViewModel() {
 
     /** Called from the "Check for updates" menu item. */
     fun checkNow() {
-        Toast.makeText(context, "Checking GitHub…", Toast.LENGTH_SHORT).show()
+        if (_state.value.checking) {
+            Toast.makeText(context, "Already checking for updates…", Toast.LENGTH_SHORT).show()
+            return
+        }
+        Toast.makeText(context, CHECKING_MESSAGE, Toast.LENGTH_SHORT).show()
         check(manual = true)
     }
 
@@ -98,23 +102,38 @@ class UpdateViewModel(private val context: Context) : ViewModel() {
     }
 
     /**
-     * The text shown after a manual check. It names the installed and published versions and
-     * lists every endpoint that was tried, so "no popup on my phone" can be diagnosed without
-     * a cable: if both lines say HTTP -1, the phone cannot reach GitHub at all.
+     * The text shown after a manual check.
+     *
+     * Wording is deliberately one-voiced: every line talks about "the developer's release
+     * page" and only the *connection details* section mentions the site by name, so the check
+     * no longer reads like two different things are happening ("checking GitHub" vs
+     * "checking the developer"). The detail lines stay, because they are the only way to
+     * diagnose "no popup appeared on my phone" without a cable.
      */
     private fun buildReport(result: UpdateCheckResult): String {
         val installed = BuildConfig.VERSION_NAME
         val info = result.info
+        val versionLine = when {
+            info == null -> "Latest from the developer: could not be read"
+            else -> "Latest from the developer: ${info.versionName}"
+        }
         val headline = when {
-            info == null -> "Couldn't read the latest release from GitHub."
+            info == null ->
+                "The developer's release page could not be reached, so PocketScan can't tell " +
+                    "whether a newer version exists."
             VersionCompare.isNewer(info.versionName, installed) ->
-                "Version ${info.versionName} is available — you have $installed."
-            else -> "You're up to date — $installed is the latest version."
+                "An update is available: version ${info.versionName}. You have $installed."
+            else ->
+                "You're up to date. Your $installed is the newest version the developer has " +
+                    "published."
         }
         return buildString {
+            appendLine("Installed: $installed")
+            appendLine(versionLine)
+            appendLine()
             appendLine(headline)
             appendLine()
-            appendLine("Checked endpoints:")
+            appendLine("Connection details:")
             result.attempts.forEach { appendLine("• $it") }
             if (info == null) {
                 appendLine()
@@ -292,5 +311,6 @@ class UpdateViewModel(private val context: Context) : ViewModel() {
         const val CHECK_INTERVAL_MS = 30 * 60 * 1000L // 30 minutes
         const val POLL_INTERVAL_MS = 600L
         const val APK_MIME = "application/vnd.android.package-archive"
+        const val CHECKING_MESSAGE = "Checking for updates from the developer…"
     }
 }

@@ -46,7 +46,8 @@ fun UpdateCheckDialog(
                     Text(text = report, style = MaterialTheme.typography.bodySmall)
                 }
                 Text(
-                    text = "PocketScan only contacts github.com, and only to look for a newer version.",
+                    text = "Updates come from the developer's public release page on GitHub. " +
+                        "Nothing about your scans is sent anywhere.",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(top = 10.dp)

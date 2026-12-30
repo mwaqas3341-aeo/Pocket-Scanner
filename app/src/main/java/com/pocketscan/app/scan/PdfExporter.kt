@@ -11,13 +11,21 @@ import android.graphics.pdf.PdfDocument
 import com.pocketscan.app.ocr.OcrWord
 import java.io.File
 
-/** One page of the exported PDF: the image plus its (optional) OCR word boxes. */
+/**
+ * One page of the exported PDF: the image plus its (optional) text.
+ *
+ * [words] gives a precise layer positioned over the glyphs. [text] is the fallback for pages
+ * whose text was corrected by hand — those have no boxes any more, so the text is laid out
+ * as invisible lines instead.
+ */
 data class PdfPage(
     val bitmap: Bitmap,
     val words: List<OcrWord> = emptyList(),
     /** Dimensions of the bitmap the [words] boxes were measured on. */
     val sourceWidth: Int = bitmap.width,
-    val sourceHeight: Int = bitmap.height
+    val sourceHeight: Int = bitmap.height,
+    /** Whole-page text, used when [words] is empty. */
+    val text: String = ""
 )
 
 /**
@@ -90,6 +98,18 @@ class PdfExporter(private val context: Context) {
                         sourceWidth = page.sourceWidth.coerceAtLeast(1),
                         sourceHeight = page.sourceHeight.coerceAtLeast(1)
                     )
+                } else if (page.text.isNotBlank()) {
+                    // Hand-corrected text has no word boxes, so lay the text out as
+                    // invisible lines instead — the page stays searchable either way.
+                    drawTextLayerFallback(
+                        canvas = canvas,
+                        paint = textPaint,
+                        text = page.text,
+                        originLeft = left,
+                        originTop = top,
+                        drawnWidth = drawWidth,
+                        drawnHeight = drawHeight
+                    )
                 }
 
                 document.finishPage(pdfPage)
@@ -101,6 +121,44 @@ class PdfExporter(private val context: Context) {
         }
 
         return output
+    }
+
+    /**
+     * Last resort for pages whose text was edited by hand: draw every line invisibly at a
+     * small size, wrapped to the page width, so text extraction still works.
+     */
+    private fun drawTextLayerFallback(
+        canvas: Canvas,
+        paint: Paint,
+        text: String,
+        originLeft: Float,
+        originTop: Float,
+        drawnWidth: Float,
+        drawnHeight: Float
+    ) {
+        val lineHeight = (drawnHeight / 60f).coerceAtLeast(4f)
+        paint.textSize = lineHeight * 0.8f
+        paint.textScaleX = 1f
+
+        val lines = buildList {
+            for (raw in text.lines()) {
+                if (raw.isBlank()) continue
+                var line = raw
+                while (line.isNotEmpty()) {
+                    val count = paint.breakText(line, true, drawnWidth, null).coerceAtLeast(1)
+                    add(line.take(count))
+                    line = line.drop(count)
+                }
+            }
+        }
+
+        var y = originTop + lineHeight
+        for (line in lines) {
+            if (y > originTop + drawnHeight) break
+            canvas.drawText(line, originLeft + 1f, y, paint)
+            y += lineHeight
+        }
+        paint.textScaleX = 1f
     }
 
     private fun drawTextLayer(

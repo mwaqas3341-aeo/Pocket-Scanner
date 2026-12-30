@@ -153,6 +153,16 @@ over each page.
 1. Go back to the library, tap the 🔍 icon, type a word that appeared in any page.
 2. You'll get a **"Pages containing 'word'"** section listing the exact page and document.
 
+**Fix a word OCR got wrong (and prove the document really changed):**
+1. Document screen → **Text** (the OCR button). Each page has its own text box.
+2. Tap into the box, correct a word — e.g. change `1O,000` to `10,000`. Pause for a second;
+   the subtitle under the title flips from *Unsaved changes* to *Text saved* on its own, and
+   the tick in the toolbar does the same thing by hand.
+3. Go back, then search the library for the **corrected** word — it is found. Search for the
+   old misread spelling — it is gone. That is the edit reaching the document, not just the screen.
+4. Export the PDF again and Ctrl+F the corrected word: still found (edited pages put their text
+   into the PDF as invisible lines).
+
 ---
 
 ## Troubleshooting — the errors you're most likely to hit

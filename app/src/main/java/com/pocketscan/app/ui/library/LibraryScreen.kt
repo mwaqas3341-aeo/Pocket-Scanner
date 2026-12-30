@@ -321,7 +321,8 @@ fun LibraryScreen(
                 Text(
                     "Version ${BuildConfig.VERSION_NAME}\n\n" +
                         "Scans, PDFs and recognised text never leave this device. " +
-                        "The app checks GitHub for new versions and asks before updating.\n\n" +
+                        "PocketScan now and then asks the developer's release page whether a newer " +
+                        "version exists, and always asks before updating.\n\n" +
                         "Use \u22EE \u2192 Check for updates at any time."
                 )
             },

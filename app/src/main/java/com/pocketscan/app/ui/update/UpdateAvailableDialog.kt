@@ -100,14 +100,14 @@ fun UpdateAvailableDialog(
                     }
 
                     is DownloadState.Failed -> Text(
-                        text = "${download.message}. Tap \"Open on GitHub\" to download it in your browser instead.",
+                        text = "${download.message}. Tap \"Download page\" to get it in your browser instead.",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.error
                     )
 
                     else -> Text(
                         text = "PocketScan downloads the APK and opens the installer for you. " +
-                            "If Android blocks it, use \"Open on GitHub\". Your scans stay on this device.",
+                            "If Android blocks it, use \"Download page\". Your scans stay on this device.",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -118,7 +118,7 @@ fun UpdateAvailableDialog(
                         onClick = onOpenInBrowser,
                         contentPadding = PaddingValues(horizontal = 0.dp, vertical = 4.dp)
                     ) {
-                        Text("Open on GitHub", style = MaterialTheme.typography.labelSmall)
+                        Text("Download page", style = MaterialTheme.typography.labelSmall)
                     }
                 }
             }

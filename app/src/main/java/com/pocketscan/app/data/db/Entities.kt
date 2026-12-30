@@ -68,6 +68,14 @@ data class PageEntity(
     /** True when cached OCR matches the current image. */
     val hasFreshOcr: Boolean
         get() = ocrText != null && ocrSourcePath == displayPath
+
+    /**
+     * True when the text was corrected by hand. Such a page keeps its text but has no word
+     * boxes any more, which is exactly how it is told apart from a freshly recognised page
+     * (recognition always writes boxes, even for an empty result).
+     */
+    val isTextEdited: Boolean
+        get() = ocrText != null && ocrWords == null
 }
 
 /**

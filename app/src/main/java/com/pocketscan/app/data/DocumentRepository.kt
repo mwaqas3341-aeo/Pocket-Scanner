@@ -276,6 +276,43 @@ class DocumentRepository(
         dao.getDocument(documentId)?.ocrText.orEmpty()
     }
 
+    /** One page's recognised text, for the editable text view. */
+    data class PageText(
+        val pageId: String,
+        val position: Int,
+        val text: String
+    )
+
+    suspend fun pageTexts(documentId: String): List<PageText> = withContext(Dispatchers.IO) {
+        dao.getPages(documentId).map { page ->
+            PageText(pageId = page.id, position = page.position, text = page.ocrText.orEmpty())
+        }
+    }
+
+    /**
+     * Replaces a page's recognised text with the user's correction.
+     *
+     * The word boxes are dropped on purpose — they describe the glyphs the recogniser saw,
+     * not the words the user typed, so keeping them would put the *old* text into the PDF
+     * layer. The PDF falls back to writing the edited text (see [PdfExporter]). The
+     * document's aggregate text is rebuilt straight away, so library search and the
+     * document screen both show the corrected wording.
+     */
+    suspend fun updatePageText(pageId: String, text: String) = withContext(Dispatchers.IO) {
+        val page = dao.getPage(pageId) ?: return@withContext
+        val cleaned = text.trim()
+        dao.setPageOcr(
+            id = page.id,
+            text = cleaned.ifBlank { null },
+            words = null,
+            // Keep it "fresh", otherwise the next visit would silently re-run OCR and
+            // throw the user's edit away.
+            sourcePath = page.displayPath
+        )
+        refreshDocumentText(page.documentId)
+        refreshMeta(page.documentId)
+    }
+
     /** Runs OCR for one page and returns the updated row. */
     suspend fun recognizePage(
         pageId: String,
@@ -300,6 +337,11 @@ class DocumentRepository(
     ): OcrWordCodec.Decoded {
         if (!force && page.hasFreshOcr) {
             OcrWordCodec.decode(page.ocrWords)?.let { return it }
+            // Fresh text with no boxes means the user hand-corrected this page. Returning
+            // here keeps the correction — re-recognising would silently replace it.
+            if (page.isTextEdited) {
+                return OcrWordCodec.Decoded(bitmap.width, bitmap.height, emptyList())
+            }
         }
 
         val result = runCatching { engine.recognize(bitmap) }.getOrElse { OcrResult.EMPTY }
@@ -355,7 +397,8 @@ class DocumentRepository(
                 bitmap = bitmap,
                 words = decoded.words,
                 sourceWidth = decoded.width,
-                sourceHeight = decoded.height
+                sourceHeight = decoded.height,
+                text = dao.getPage(page.id)?.ocrText.orEmpty()
             )
         }
         if (pdfPages.isEmpty()) return@withContext null
