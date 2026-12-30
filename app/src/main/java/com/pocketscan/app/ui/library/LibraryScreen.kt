@@ -24,6 +24,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.DocumentScanner
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.MoreVert
@@ -63,6 +64,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.pocketscan.app.BuildConfig
 import com.pocketscan.app.data.db.DocumentEntity
 import com.pocketscan.app.data.db.PageMatch
 import com.pocketscan.app.ui.components.FileImage
@@ -90,6 +92,7 @@ fun LibraryScreen(
     var searchQuery by remember { mutableStateOf("") }
     var showSourceSheet by remember { mutableStateOf(false) }
     var appMenuOpen by remember { mutableStateOf(false) }
+    var showAbout by remember { mutableStateOf(false) }
     var renameTarget by remember { mutableStateOf<DocumentEntity?>(null) }
     var deleteTarget by remember { mutableStateOf<DocumentEntity?>(null) }
 
@@ -170,6 +173,16 @@ fun LibraryScreen(
                                     onClick = {
                                         appMenuOpen = false
                                         onCheckForUpdates()
+                                    }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("About · v${BuildConfig.VERSION_NAME}") },
+                                    leadingIcon = {
+                                        Icon(Icons.Filled.Info, contentDescription = null)
+                                    },
+                                    onClick = {
+                                        appMenuOpen = false
+                                        showAbout = true
                                     }
                                 )
                             }
@@ -292,6 +305,24 @@ fun LibraryScreen(
             onConfirm = { newName ->
                 viewModel.rename(target, newName)
                 renameTarget = null
+            }
+        )
+    }
+
+    if (showAbout) {
+        AlertDialog(
+            onDismissRequest = { showAbout = false },
+            title = { Text("PocketScan") },
+            text = {
+                Text(
+                    "Version ${BuildConfig.VERSION_NAME}\n\n" +
+                        "Scans, PDFs and recognised text never leave this device. " +
+                        "The app checks GitHub for new versions and asks before updating.\n\n" +
+                        "Use \u22EE \u2192 Check for updates at any time."
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = { showAbout = false }) { Text("Close") }
             }
         )
     }
