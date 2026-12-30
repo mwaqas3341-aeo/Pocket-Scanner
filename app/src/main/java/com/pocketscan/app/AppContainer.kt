@@ -12,6 +12,8 @@ import com.pocketscan.app.backup.DriveApi
 import com.pocketscan.app.backup.DriveAuth
 import com.pocketscan.app.backup.DriveBackupManager
 import com.pocketscan.app.data.NamePreferences
+import com.pocketscan.app.logo.AutoLogo
+import com.pocketscan.app.logo.LogoPreferences
 import com.pocketscan.app.stamp.StampStore
 
 /**
@@ -47,8 +49,14 @@ class AppContainer(val context: Context) {
     }
 
     val driveBackup: DriveBackupManager by lazy {
-        DriveBackupManager(appContext, repository, driveApi, stampStore)
+        DriveBackupManager(appContext, repository, driveApi, stampStore, logoPreferences)
     }
+
+    /** "Use this logo on every new scan", remembered across launches. */
+    val logoPreferences: LogoPreferences by lazy { LogoPreferences(appContext) }
+
+    /** The automatic logo step, run when a page finishes being cropped. */
+    val autoLogo: AutoLogo by lazy { AutoLogo(logoPreferences, stampStore, repository) }
 
     /** How new scans are named (Profile → File naming). */
     val namePreferences: NamePreferences by lazy { NamePreferences(appContext) }

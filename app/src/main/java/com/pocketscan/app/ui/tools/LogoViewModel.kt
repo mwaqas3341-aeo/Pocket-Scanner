@@ -9,6 +9,9 @@ import androidx.lifecycle.viewModelScope
 import com.pocketscan.app.backup.DriveBackupManager
 import com.pocketscan.app.data.DocumentRepository
 import com.pocketscan.app.data.db.DocumentEntity
+import com.pocketscan.app.logo.LogoCorner
+import com.pocketscan.app.logo.LogoPlacement
+import com.pocketscan.app.logo.LogoPreferences
 import com.pocketscan.app.stamp.Stamp
 import com.pocketscan.app.stamp.StampKind
 import com.pocketscan.app.stamp.StampPlacement
@@ -34,23 +37,15 @@ class LogoViewModel(
     private val repository: DocumentRepository,
     private val stampStore: StampStore,
     private val driveBackup: DriveBackupManager?,
+    private val logoPreferences: LogoPreferences,
     private val context: Context
 ) : ViewModel() {
-
-    /** Where on the page the logo goes. */
-    enum class Corner(val label: String) {
-        TOP_LEFT("Top left"),
-        TOP_RIGHT("Top right"),
-        BOTTOM_LEFT("Bottom left"),
-        BOTTOM_RIGHT("Bottom right"),
-        CENTRE("Centre")
-    }
 
     data class UiState(
         val logos: List<Stamp> = emptyList(),
         val selected: Stamp? = null,
         val mark: Bitmap? = null,
-        val corner: Corner = Corner.BOTTOM_RIGHT,
+        val corner: LogoCorner = LogoCorner.BOTTOM_RIGHT,
         /** Logo width as a fraction of the page width. */
         val size: Float = 0.22f,
         /** Whether the **next** import should cut its background out. */
@@ -58,7 +53,9 @@ class LogoViewModel(
         val busy: Boolean = false,
         val status: String? = null,
         val error: String? = null,
-        val canRemoveBackground: Boolean = false
+        val canRemoveBackground: Boolean = false,
+        /** "Use this logo on every new scan" — remembered on disk, not just in this screen. */
+        val autoApply: Boolean = false
     )
 
     private val _state = MutableStateFlow(UiState())
@@ -68,6 +65,7 @@ class LogoViewModel(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     init {
+        _state.update { it.copy(autoApply = logoPreferences.isActive()) }
         refreshLogos()
     }
 
@@ -76,13 +74,26 @@ class LogoViewModel(
             val logos = withContext(Dispatchers.IO) {
                 stampStore.list().filter { it.kind == StampKind.LOGO }
             }
+            // The saved setting points at a logo that is no longer here: switch it off rather
+            // than leaving a switch on that silently does nothing.
+            val autoSetting = logoPreferences.read()
+            if (autoSetting != null && logos.none { it.id == autoSetting.stampId }) {
+                logoPreferences.setEnabled(false)
+            }
+
             _state.update { current ->
                 val stillThere = logos.firstOrNull { it.id == current.selected?.id }
+                // Nothing chosen yet but a setting is saved: open on the logo it names.
+                val saved = logoPreferences.read()?.let { setting ->
+                    logos.firstOrNull { it.id == setting.stampId }
+                }
+                val shown = stillThere ?: if (current.selected == null) saved else null
                 current.copy(
+                    autoApply = logoPreferences.isActive(),
                     logos = logos,
-                    selected = stillThere,
-                    mark = stillThere?.let { loadMark(it) } ?: current.mark,
-                    canRemoveBackground = stillThere?.let { stampStore.hasRaw(it) } ?: false
+                    selected = shown,
+                    mark = shown?.let { loadMark(it) } ?: current.mark,
+                    canRemoveBackground = shown?.let { stampStore.hasRaw(it) } ?: false
                 )
             }
         }
@@ -99,11 +110,71 @@ class LogoViewModel(
                 error = null
             )
         }
+        persistSetting()
     }
 
-    fun setCorner(corner: Corner) = _state.update { it.copy(corner = corner) }
+    fun setCorner(corner: LogoCorner) {
+        _state.update { it.copy(corner = corner) }
+        persistSetting()
+    }
 
-    fun setSize(size: Float) = _state.update { it.copy(size = size.coerceIn(0.08f, 0.6f)) }
+    fun setSize(size: Float) {
+        _state.update { it.copy(size = size.coerceIn(0.08f, 0.6f)) }
+        persistSetting()
+    }
+
+    /**
+     * Turns the automatic logo on or off and **writes it down**, so the choice survives the app
+     * being closed: logo + corner + size, exactly as set up here.
+     */
+    fun setAutoApply(enabled: Boolean) {
+        val current = _state.value
+        if (enabled) {
+            val stamp = current.selected ?: current.logos.firstOrNull()
+            if (stamp == null) {
+                _state.update {
+                    it.copy(error = "Add a logo first, then it can be used automatically")
+                }
+                return
+            }
+            logoPreferences.write(
+                LogoPreferences.AutoLogoSetting(
+                    enabled = true,
+                    stampId = stamp.id,
+                    corner = current.corner.name,
+                    size = current.size
+                )
+            )
+            _state.update {
+                it.copy(
+                    autoApply = true,
+                    selected = it.selected ?: stamp,
+                    error = null,
+                    status = "Every new page will get this logo as soon as its crop is saved"
+                )
+            }
+        } else {
+            logoPreferences.setEnabled(false)
+            _state.update { it.copy(autoApply = false, status = "Automatic logo turned off") }
+        }
+        // Mirror the choice into Drive so a new phone inherits it.
+        viewModelScope.launch { pushToDrive() }
+    }
+
+    /** Quietly keeps the saved setting in step with the logo, corner and size on screen. */
+    private fun persistSetting() {
+        val current = _state.value
+        val stamp = current.selected ?: return
+        if (!current.autoApply) return
+        logoPreferences.write(
+            LogoPreferences.AutoLogoSetting(
+                enabled = true,
+                stampId = stamp.id,
+                corner = current.corner.name,
+                size = current.size
+            )
+        )
+    }
 
     fun setRemoveBackground(enabled: Boolean) =
         _state.update { it.copy(removeBackground = enabled) }
@@ -168,6 +239,7 @@ class LogoViewModel(
                 )
             }
             refreshLogos()
+            persistSetting()
             pushToDrive()
         }
     }
@@ -207,6 +279,7 @@ class LogoViewModel(
     fun delete(stamp: Stamp) {
         viewModelScope.launch {
             withContext(Dispatchers.IO) { stampStore.delete(stamp) }
+            if (logoPreferences.read()?.stampId == stamp.id) logoPreferences.setEnabled(false)
             _state.update { current ->
                 current.copy(
                     selected = if (current.selected?.id == stamp.id) null else current.selected,
@@ -248,42 +321,9 @@ class LogoViewModel(
         }
     }
 
-    /** Corner + size → the fractions [com.pocketscan.app.stamp.StampRenderer] works in. */
-    fun placement(corner: Corner, size: Float): StampPlacement {
-        val half = size / 2f
-        val margin = (half + 0.035f).coerceAtMost(0.46f)
-        return when (corner) {
-            Corner.TOP_LEFT -> StampPlacement(
-                centerX = margin,
-                centerY = margin,
-                widthFraction = size
-            )
-
-            Corner.TOP_RIGHT -> StampPlacement(
-                centerX = 1f - margin,
-                centerY = margin,
-                widthFraction = size
-            )
-
-            Corner.BOTTOM_LEFT -> StampPlacement(
-                centerX = margin,
-                centerY = 1f - margin,
-                widthFraction = size
-            )
-
-            Corner.BOTTOM_RIGHT -> StampPlacement(
-                centerX = 1f - margin,
-                centerY = 1f - margin,
-                widthFraction = size
-            )
-
-            Corner.CENTRE -> StampPlacement(
-                centerX = 0.5f,
-                centerY = 0.5f,
-                widthFraction = size
-            )
-        }
-    }
+    /** Corner + size → page fractions; the same maths the automatic logo uses. */
+    fun placement(corner: LogoCorner, size: Float): StampPlacement =
+        LogoPlacement.forCorner(corner, size)
 
     /** Logos travel with the signatures and stamps, so a new phone gets them back. */
     private suspend fun pushToDrive() {

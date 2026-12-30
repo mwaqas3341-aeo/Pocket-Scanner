@@ -775,6 +775,7 @@ class DocumentRepository(
         documentId: String,
         stampPath: String,
         placement: StampPlacement,
+        onlyPageId: String? = null,
         onProgress: (done: Int, total: Int) -> Unit = { _, _ -> }
     ): Int = withContext(Dispatchers.Default) {
         val logo = runCatching {
@@ -782,6 +783,7 @@ class DocumentRepository(
         }.getOrNull() ?: return@withContext 0
 
         val pages = dao.getPages(documentId)
+            .let { all -> if (onlyPageId == null) all else all.filter { it.id == onlyPageId } }
         if (pages.isEmpty()) return@withContext 0
 
         val clamped = StampRenderer.clamp(placement)
@@ -809,6 +811,21 @@ class DocumentRepository(
             refreshDocumentText(documentId)
         }
         changed
+    }
+
+    /** The single-page form, used by the automatic logo: one page, one save. */
+    suspend fun applyLogoToPage(
+        pageId: String,
+        stampPath: String,
+        placement: StampPlacement
+    ): Boolean {
+        val page = dao.getPage(pageId) ?: return false
+        return applyLogoToPages(
+            documentId = page.documentId,
+            stampPath = stampPath,
+            placement = placement,
+            onlyPageId = pageId
+        ) > 0
     }
 
     suspend fun saveTextFile(documentId: String, text: String): File? =

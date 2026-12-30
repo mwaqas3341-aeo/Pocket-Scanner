@@ -4,6 +4,7 @@ import android.graphics.Bitmap
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.pocketscan.app.data.DocumentRepository
+import com.pocketscan.app.logo.AutoLogo
 import com.pocketscan.app.scan.Adjustments
 import com.pocketscan.app.scan.DocumentProcessor
 import com.pocketscan.app.scan.NormQuad
@@ -43,7 +44,9 @@ class CropFilterViewModel(
      * next uncropped page. False when re-editing an old page from the document grid, where
      * jumping to some unrelated uncropped page would be baffling.
      */
-    private val chainNextPage: Boolean = false
+    private val chainNextPage: Boolean = false,
+    /** When the user turned on automatic logos, every finished page gets it here. */
+    private val autoLogo: AutoLogo? = null
 ) : ViewModel() {
 
     data class UiState(
@@ -249,6 +252,10 @@ class CropFilterViewModel(
                     rotationDegrees = snapshot.rotation,
                     adjustments = snapshot.adjustments
                 )
+                // The page image is final now; an automatic logo goes on before anyone sees it.
+                // Failures are swallowed on purpose — scanning must never stop for a logo.
+                runCatching { autoLogo?.applyToPage(pageId) }
+
                 val next = if (chainNextPage) {
                     documentId?.let { repository.nextUneditedPageId(it, position) }
                 } else {

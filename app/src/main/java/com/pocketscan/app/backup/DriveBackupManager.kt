@@ -7,6 +7,7 @@ import com.pocketscan.app.data.DocumentRepository
 import com.pocketscan.app.data.db.DocumentEntity
 import com.pocketscan.app.stamp.StampKind
 import com.pocketscan.app.stamp.StampStore
+import com.pocketscan.app.logo.LogoPreferences
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -31,7 +32,9 @@ class DriveBackupManager(
     private val context: Context,
     private val repository: DocumentRepository,
     private val api: DriveApi,
-    private val stampStore: StampStore
+    private val stampStore: StampStore,
+    /** The automatic-logo setting, mirrored into the marks index so a new phone inherits it. */
+    private val logoPreferences: LogoPreferences? = null
 ) {
 
     data class BackupResult(
@@ -548,7 +551,8 @@ class DriveBackupManager(
     suspend fun syncMarks(): MarksResult {
         val files = listFiles() ?: return MarksResult(0, 0, "Couldn't reach Google Drive")
         val marksIndexFile = files.firstOrNull { it.name == MARKS_INDEX_NAME }
-        val marksIndex = readMarksIndex(marksIndexFile)
+        val index = readMarksIndex(marksIndexFile)
+        val marksIndex = index.marks
         val remoteMarks = files.filter { it.name.startsWith(MARK_PREFIX) }
 
         val local = stampStore.list()
@@ -589,25 +593,54 @@ class DriveBackupManager(
             if (restored != null) downloaded++
         }
 
-        if (uploaded > 0 || (marksIndexFile == null && marksIndex.isNotEmpty())) {
-            writeMarksIndex(marksIndex, marksIndexFile?.id)
+        // this phone → Drive, or Drive → this phone, for the automatic-logo setting
+        var settingChanged = false
+        val localSetting = logoPreferences?.read()
+        val remoteSetting = index.autoLogo
+        when {
+            localSetting != null && localSetting != remoteSetting -> {
+                index.autoLogo = localSetting
+                settingChanged = true
+            }
+
+            // A fresh phone (or a cleared setting): adopt Drive's, but only once the logo
+            // itself has actually arrived, otherwise it would point at nothing.
+            localSetting == null && remoteSetting != null && remoteSetting.enabled -> {
+                val logoHere = stampStore.list().any { it.id == remoteSetting.stampId }
+                if (logoHere) logoPreferences?.write(remoteSetting)
+            }
+        }
+
+        if (uploaded > 0 || settingChanged || (marksIndexFile == null && marksIndex.isNotEmpty())) {
+            writeMarksIndex(marksIndex, marksIndexFile?.id, index.autoLogo)
         }
         return MarksResult(uploaded, downloaded)
     }
 
-    private fun readMarksIndex(file: DriveFile?): MutableMap<String, MarkEntry> {
-        val result = LinkedHashMap<String, MarkEntry>()
+    private fun readMarksIndex(file: DriveFile?): MarksIndex {
+        val result = MarksIndex()
         if (file == null) return result
         val target = File(cacheDir(), "marks-index.json")
         if (!api.download(file.id, target)) return result
         val json = runCatching { JSONObject(target.readText()) }.getOrNull()
         target.delete()
+        json?.optJSONObject("autoLogo")?.let { setting ->
+            val stampId = setting.optString("stampId")
+            if (stampId.isNotBlank()) {
+                result.autoLogo = LogoPreferences.AutoLogoSetting(
+                    enabled = setting.optBoolean("enabled"),
+                    stampId = stampId,
+                    corner = setting.optString("corner"),
+                    size = setting.optDouble("size", 0.22).toFloat()
+                )
+            }
+        }
         val marks = json?.optJSONArray("marks") ?: return result
         for (position in 0 until marks.length()) {
             val item = marks.optJSONObject(position) ?: continue
             val id = item.optString("id")
             if (id.isBlank()) continue
-            result[id] = MarkEntry(
+            result.marks[id] = MarkEntry(
                 name = item.optString("name"),
                 kind = item.optString("kind"),
                 createdAt = item.optLong("createdAt")
@@ -616,9 +649,21 @@ class DriveBackupManager(
         return result
     }
 
-    private fun writeMarksIndex(marks: Map<String, MarkEntry>, existingId: String?) {
+    private fun writeMarksIndex(
+        marks: Map<String, MarkEntry>,
+        existingId: String?,
+        autoLogo: LogoPreferences.AutoLogoSetting? = null
+    ) {
         val json = JSONObject().apply {
-            put("version", 1)
+            put("version", 2)
+            autoLogo?.let { setting ->
+                put("autoLogo", JSONObject().apply {
+                    put("enabled", setting.enabled)
+                    put("stampId", setting.stampId)
+                    put("corner", setting.corner)
+                    put("size", setting.size.toDouble())
+                })
+            }
             put("marks", JSONArray().apply {
                 marks.forEach { (id, entry) ->
                     put(JSONObject().apply {
@@ -644,6 +689,12 @@ class DriveBackupManager(
         val name: String,
         val kind: String,
         val createdAt: Long
+    )
+
+    /** The marks index file: the marks themselves plus the automatic-logo setting. */
+    private class MarksIndex(
+        val marks: MutableMap<String, MarkEntry> = LinkedHashMap(),
+        var autoLogo: LogoPreferences.AutoLogoSetting? = null
     )
 
     // ------------------------------------------------------------------ helpers

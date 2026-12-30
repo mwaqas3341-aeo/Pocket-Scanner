@@ -65,6 +65,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.pocketscan.app.logo.LogoCorner
 import com.pocketscan.app.stamp.Stamp
 import com.pocketscan.app.ui.components.FileImage
 import com.pocketscan.app.ui.containerFactory
@@ -87,6 +88,7 @@ fun LogoScreen(
                 repository = container.repository,
                 stampStore = container.stampStore,
                 driveBackup = container.driveBackup,
+                logoPreferences = container.logoPreferences,
                 context = container.context
             )
         }
@@ -291,7 +293,7 @@ fun LogoScreen(
             Text("Corner", style = MaterialTheme.typography.labelLarge)
             Spacer(Modifier.height(6.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                LogoViewModel.Corner.entries.take(3).forEach { corner ->
+                LogoCorner.entries.take(3).forEach { corner ->
                     FilterChip(
                         selected = state.corner == corner,
                         onClick = { viewModel.setCorner(corner) },
@@ -301,7 +303,7 @@ fun LogoScreen(
             }
             Spacer(Modifier.height(6.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                LogoViewModel.Corner.entries.drop(3).forEach { corner ->
+                LogoCorner.entries.drop(3).forEach { corner ->
                     FilterChip(
                         selected = state.corner == corner,
                         onClick = { viewModel.setCorner(corner) },
@@ -320,6 +322,46 @@ fun LogoScreen(
                 onValueChange = { viewModel.setSize(it) },
                 valueRange = 0.08f..0.6f
             )
+
+            // ---- remembered setting
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = if (state.autoApply) {
+                    MaterialTheme.colorScheme.primaryContainer
+                } else {
+                    MaterialTheme.colorScheme.surfaceVariant
+                },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 8.dp)
+            ) {
+                Row(
+                    modifier = Modifier.padding(14.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            text = "Add it automatically to every new scan",
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Text(
+                            text = if (state.autoApply) {
+                                "Saved: ${state.corner.label} \u00b7 ${(state.size * 100).toInt()}% of the " +
+                                    "page width \u2014 every page gets it the moment its crop is saved"
+                            } else {
+                                "Off \u2014 pages only get a logo when you press the button below"
+                            },
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Switch(
+                        checked = state.autoApply,
+                        onCheckedChange = { viewModel.setAutoApply(it) }
+                    )
+                }
+            }
 
             // ---- schematic preview
             Box(
@@ -448,10 +490,10 @@ private fun LogoCard(
     }
 }
 
-private fun LogoViewModel.Corner.alignment(): Alignment = when (this) {
-    LogoViewModel.Corner.TOP_LEFT -> Alignment.TopStart
-    LogoViewModel.Corner.TOP_RIGHT -> Alignment.TopEnd
-    LogoViewModel.Corner.BOTTOM_LEFT -> Alignment.BottomStart
-    LogoViewModel.Corner.BOTTOM_RIGHT -> Alignment.BottomEnd
-    LogoViewModel.Corner.CENTRE -> Alignment.Center
+private fun LogoCorner.alignment(): Alignment = when (this) {
+    LogoCorner.TOP_LEFT -> Alignment.TopStart
+    LogoCorner.TOP_RIGHT -> Alignment.TopEnd
+    LogoCorner.BOTTOM_LEFT -> Alignment.BottomStart
+    LogoCorner.BOTTOM_RIGHT -> Alignment.BottomEnd
+    LogoCorner.CENTRE -> Alignment.Center
 }

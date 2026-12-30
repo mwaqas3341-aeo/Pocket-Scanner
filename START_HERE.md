@@ -254,6 +254,10 @@ Signatures and stamps are backed up with your scans, so a new phone gets them ba
 
 Undo and redo are in the top bar of the page editor (the curved arrows). The tick saves.
 
+**Make the logo automatic:** on the Logo screen, after choosing your logo, corner and size, turn on **"Add it automatically to every new scan"**. From then on every page gets that logo in that corner the moment its crop is saved — capture, crop, and it is already there, so a batch of pages needs no extra taps. The switch says exactly what was saved ("Top right · 22% of the page width"), it stays set after you close the app or restart the phone, and it travels to Drive too, so a new phone picks it up when you restore. Turn the switch off to go back to adding logos by hand.
+
+One thing to know: it is applied when the page is **finished** (the crop is saved), not when the shutter fires — cropping rewrites the page image, so a logo added earlier would be erased by it. Pages you never crop stay without one.
+
 **About logos and backgrounds:** when you add a logo, the switch **"Remove the background when adding"** is on by default — the paper, desk or wall behind it is cut away, leaving just the artwork. The original picture is kept on the phone, so the card under your logos always offers **Remove background again** if the first cut was not quite right. That works after you have already used the logo; the pages you already stamped keep the old version, so apply it again to update them. Logos are backed up to Drive with your signatures and stamps, so a new phone gets them back when you tap **Restore**.
 
 ---
