@@ -22,9 +22,15 @@ jobs:
     timeout-minutes: 40
 
     steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
+      # See ci.yml — actions/checkout cannot clone a SHA-256 repository.
+      - name: Checkout
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          REF="${GITHUB_HEAD_REF:-$GITHUB_REF_NAME}"
+          git clone --depth 1 --branch "$REF" \
+            "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" .
+          echo "Checked out $(git rev-parse --short HEAD) on $REF"
 
       - uses: actions/setup-java@v4
         with:

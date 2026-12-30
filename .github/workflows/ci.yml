@@ -13,7 +13,17 @@ jobs:
     timeout-minutes: 30
 
     steps:
-      - uses: actions/checkout@v4
+      # actions/checkout can't clone this repository: it was created with the
+      # SHA-256 object format, and the action starts a SHA-1 repo. A plain
+      # `git clone` adopts the remote's format, so we do that instead.
+      - name: Checkout
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          REF="${GITHUB_HEAD_REF:-$GITHUB_REF_NAME}"
+          git clone --depth 1 --branch "$REF" \
+            "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" .
+          echo "Checked out $(git rev-parse --short HEAD) on $REF"
 
       - uses: actions/setup-java@v4
         with:
