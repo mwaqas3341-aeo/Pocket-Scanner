@@ -153,6 +153,14 @@ over each page.
 1. Go back to the library, tap the 🔍 icon, type a word that appeared in any page.
 2. You'll get a **"Pages containing 'word'"** section listing the exact page and document.
 
+**Update without keeping the app open:**
+1. When the "update available" popup appears, tap **Update now**. Allow notifications if Android
+   asks — the download shows its progress there.
+2. Close PocketScan, lock the phone, keep using other apps. The download continues.
+3. When it finishes, a notification says **"PocketScan x.y.z is ready to install"** — tap it and
+   confirm the install. If you'd rather do it later, open the app → **⋮ → Check for updates**:
+   the popup now shows an **Install** button instead of downloading again.
+
 **Save a scan into the phone's gallery:**
 1. Open a scan → **⋮** → **Save pages to gallery (JPG)**.
 2. Pick **Good / Best / Excellent** and confirm. The pages appear in Photos under

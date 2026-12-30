@@ -1,28 +1,30 @@
 package com.pocketscan.app.update
 
-import android.app.DownloadManager
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
-import android.os.Environment
 import android.widget.Toast
-import androidx.core.content.FileProvider
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.pocketscan.app.BuildConfig
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import java.io.File
 
 /** Where the in-app updater is in its little state machine. */
 sealed interface DownloadState {
     data object Idle : DownloadState
-    data class InProgress(val percent: Int) : DownloadState
+
+    data class InProgress(
+        val percent: Int,
+        val bytes: Long = 0L,
+        val total: Long = 0L
+    ) : DownloadState
+
     data object Ready : DownloadState
     data class Failed(val message: String) : DownloadState
 }
@@ -35,9 +37,10 @@ sealed interface DownloadState {
  *   user opens PocketScan instead of up to six hours later.
  * * Remembers the version the user chose to skip, so "Update later" isn't nagging them
  *   every time — only a *newer* release asks again.
- * * "Update now" downloads the APK with [DownloadManager] and hands it straight to the
- *   system installer (via our [FileProvider]); the browser is kept as a fallback for any
- *   step that the device refuses.
+ * * "Update now" queues a WorkManager job ([UpdateDownloads]) that keeps downloading when the
+ *   app is closed, resumes a partial file, retries when the network returns, and finally hands
+ *   the APK to the system installer; the browser stays as a fallback for any step the device
+ *   refuses.
  * * Failures are silent: no update server reachable simply means no prompt.
  */
 class UpdateViewModel(private val context: Context) : ViewModel() {
@@ -95,6 +98,15 @@ class UpdateViewModel(private val context: Context) : ViewModel() {
                 it.copy(
                     checking = false,
                     available = if (shouldPrompt) info else null,
+                    // An APK that finished downloading while the app was closed is still on disk.
+                    download = if (
+                        shouldPrompt && info != null &&
+                        UpdateDownloads.isReady(context, info.versionName)
+                    ) {
+                        DownloadState.Ready
+                    } else {
+                        it.download
+                    },
                     manualReport = if (manual) buildReport(result) else it.manualReport
                 )
             }
@@ -167,36 +179,42 @@ class UpdateViewModel(private val context: Context) : ViewModel() {
     }
 
     /**
-     * "Update now": download the release APK in the background, then open the installer.
-     * Any failure (no DownloadManager, bad URL, permission) falls back to the browser.
+     * "Update now": queue the download in WorkManager.
+     *
+     * WorkManager owns it from here — it survives the app being closed and a phone restart, and
+     * the screen simply observes the job's state.
      */
     fun startUpdate() {
         val info = _state.value.available ?: return
+        UpdateDownloads.ensureChannels(context)
 
-        // Already downloaded (the user dismissed the installer and came back) — just
-        // hand the same file over again instead of downloading it twice.
-        if (_state.value.download is DownloadState.Ready) {
-            installDownloadedApk(info.versionName)
+        if (UpdateDownloads.isReady(context, info.versionName)) {
+            _state.update { it.copy(download = DownloadState.Ready) }
+            launchInstaller(info.versionName)
+            return
+        }
+        if (info.downloadUrl.isNullOrBlank()) {
+            openInBrowser()
             return
         }
 
-        val url = info.downloadUrl ?: return openInBrowser()
+        installWhenDone = true
+        UpdateDownloads.enqueue(context, info)
+        observeDownload(info.versionName)
+    }
 
-        val manager = context.getSystemService(DownloadManager::class.java)
-            ?: return openInBrowser()
+    /** Stops a running download (the notification's Cancel action does the same). */
+    fun cancelUpdate() {
+        val info = _state.value.available ?: return
+        installWhenDone = false
+        UpdateDownloads.cancel(context, info.versionName)
+        _state.update { it.copy(download = DownloadState.Idle) }
+    }
 
-        val request = DownloadManager.Request(Uri.parse(url))
-            .setTitle("PocketScan ${info.versionName}")
-            .setDescription("Downloading the update")
-            .setMimeType(APK_MIME)
-            .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE)
-            .setDestinationInExternalFilesDir(context, Environment.DIRECTORY_DOWNLOADS, apkRelativePath(info.versionName))
-
-        val downloadId = runCatching { manager.enqueue(request) }.getOrNull()
-            ?: return openInBrowser()
-
-        _state.update { it.copy(download = DownloadState.InProgress(0)) }
-        viewModelScope.launch { pollDownload(manager, downloadId, info.versionName) }
+    /** For an APK that finished while the app was closed. */
+    fun installDownloaded() {
+        val info = _state.value.available ?: return
+        launchInstaller(info.versionName)
     }
 
     /** Retry after a failure, or the escape hatch from the dialog. */
@@ -214,103 +232,39 @@ class UpdateViewModel(private val context: Context) : ViewModel() {
         _state.update { it.copy(download = DownloadState.Idle) }
     }
 
-    private suspend fun pollDownload(
-        manager: DownloadManager,
-        downloadId: Long,
-        versionName: String
-    ) {
-        while (true) {
-            delay(POLL_INTERVAL_MS)
-            val status = runCatching { queryStatus(manager, downloadId) }.getOrNull()
-            when {
-                status == null -> {
-                    _state.update { it.copy(download = DownloadState.Failed("The download stopped")) }
-                    return
-                }
+    // ------------------------------------------------------------------ internals
 
-                status.status == DownloadManager.STATUS_SUCCESSFUL -> {
-                    _state.update { it.copy(download = DownloadState.Ready) }
-                    installDownloadedApk(versionName)
-                    return
-                }
+    /** True when this session asked for the download, so it may open the installer by itself. */
+    private var installWhenDone = false
+    private var observeJob: Job? = null
 
-                status.status == DownloadManager.STATUS_FAILED -> {
-                    _state.update {
-                        it.copy(download = DownloadState.Failed("The download failed"))
-                    }
-                    return
-                }
-
-                else -> {
-                    val percent = if (status.total > 0) {
-                        ((status.downloaded * 100) / status.total).toInt().coerceIn(0, 100)
-                    } else {
-                        0
-                    }
-                    _state.update { it.copy(download = DownloadState.InProgress(percent)) }
+    private fun observeDownload(versionName: String) {
+        observeJob?.cancel()
+        observeJob = viewModelScope.launch {
+            UpdateDownloads.observe(context, versionName).collect { download ->
+                _state.update { it.copy(download = download) }
+                if (download is DownloadState.Ready && installWhenDone) {
+                    installWhenDone = false
+                    launchInstaller(versionName)
                 }
             }
         }
     }
 
-    private fun queryStatus(manager: DownloadManager, downloadId: Long): Status? {
-        val query = DownloadManager.Query().setFilterById(downloadId)
-        manager.query(query)?.use { cursor ->
-            if (!cursor.moveToFirst()) return null
-            val statusIndex = cursor.getColumnIndex(DownloadManager.COLUMN_STATUS)
-            val downloadedIndex = cursor.getColumnIndex(DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR)
-            val totalIndex = cursor.getColumnIndex(DownloadManager.COLUMN_TOTAL_SIZE_BYTES)
-            if (statusIndex < 0) return null
-            return Status(
-                status = cursor.getInt(statusIndex),
-                downloaded = if (downloadedIndex >= 0) cursor.getLong(downloadedIndex) else 0L,
-                total = if (totalIndex >= 0) cursor.getLong(totalIndex) else 0L
-            )
+    private fun launchInstaller(versionName: String) {
+        val started = UpdateDownloads.launchInstaller(context, versionName)
+        if (started) return
+        // No installer, or "install unknown apps" is off for PocketScan: the browser always works.
+        _state.update {
+            it.copy(download = DownloadState.Failed("Android blocked the installer"))
         }
-        return null
+        openInBrowser()
     }
-
-    private fun installDownloadedApk(versionName: String) {
-        val file = apkFile(versionName)
-        if (file == null || !file.exists()) {
-            openInBrowser()
-            return
-        }
-        val uri = runCatching {
-            FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
-        }.getOrNull()
-        if (uri == null) {
-            openInBrowser()
-            return
-        }
-
-        val install = Intent(Intent.ACTION_VIEW).apply {
-            setDataAndType(uri, APK_MIME)
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
-        }
-        val started = runCatching { context.startActivity(install) }.isSuccess
-        if (!started) {
-            // No installer available, or the user hasn't allowed installing apps from
-            // PocketScan — the browser route always works.
-            openInBrowser()
-        }
-    }
-
-    private fun apkRelativePath(versionName: String) = "updates/PocketScan-$versionName.apk"
-
-    private fun apkFile(versionName: String): File? {
-        val dir = context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS) ?: return null
-        return File(dir, apkRelativePath(versionName))
-    }
-
-    private data class Status(val status: Int, val downloaded: Long, val total: Long)
 
     private companion object {
         const val KEY_LAST_CHECK = "last_check"
         const val KEY_SKIPPED_VERSION = "skipped_version"
         const val CHECK_INTERVAL_MS = 30 * 60 * 1000L // 30 minutes
-        const val POLL_INTERVAL_MS = 600L
-        const val APK_MIME = "application/vnd.android.package-archive"
         const val CHECKING_MESSAGE = "Checking for updates from the developer…"
     }
 }

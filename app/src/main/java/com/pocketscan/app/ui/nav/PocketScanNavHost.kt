@@ -1,5 +1,11 @@
 package com.pocketscan.app.ui.nav
 
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
@@ -7,6 +13,8 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -58,6 +66,7 @@ object Routes {
 fun PocketScanNavHost() {
     val navController = rememberNavController()
     val container = currentContainer()
+    val context = LocalContext.current
 
     val updateViewModel: UpdateViewModel = viewModel(
         factory = containerFactory<UpdateViewModel> { container ->
@@ -89,6 +98,37 @@ fun PocketScanNavHost() {
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    // Android 13+ hides notifications unless they are allowed — and the background download
+    // shows its progress in one, so ask once, at the moment the user asks to update.
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        // Either way the download runs; the notification is only the visible part.
+        updateViewModel.startUpdate()
+        if (!granted) {
+            Toast.makeText(
+                context,
+                "Allow notifications to see the download progress",
+                Toast.LENGTH_SHORT
+            ).show()
+        }
+    }
+
+    /**
+     * Returns true when a permission dialog was launched (the caller must not start the update
+     * yet — the launcher callback will).
+     */
+    fun startUpdateAfterNotificationPermission(): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return false
+        val granted = ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.POST_NOTIFICATIONS
+        ) == PackageManager.PERMISSION_GRANTED
+        if (granted) return false
+        notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        return true
     }
 
     Box(modifier = Modifier.fillMaxSize()) {
@@ -243,9 +283,14 @@ fun PocketScanNavHost() {
                 info = info,
                 installedVersion = updateState.installedVersion,
                 download = updateState.download,
-                onUpdateNow = { updateViewModel.startUpdate() },
+                onUpdateNow = {
+                    if (!startUpdateAfterNotificationPermission()) {
+                        updateViewModel.startUpdate()
+                    }
+                },
                 onOpenInBrowser = { updateViewModel.openInBrowser() },
-                onLater = { updateViewModel.remindLater() }
+                onLater = { updateViewModel.remindLater() },
+                onCancelDownload = { updateViewModel.cancelUpdate() }
             )
         }
     }

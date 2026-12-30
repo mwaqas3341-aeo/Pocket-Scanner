@@ -39,7 +39,8 @@ fun UpdateAvailableDialog(
     download: DownloadState = DownloadState.Idle,
     onUpdateNow: () -> Unit,
     onOpenInBrowser: () -> Unit,
-    onLater: () -> Unit
+    onLater: () -> Unit,
+    onCancelDownload: () -> Unit = {}
 ) {
     val busy = download is DownloadState.InProgress
     AlertDialog(
@@ -93,10 +94,31 @@ fun UpdateAvailableDialog(
                         )
                         Spacer(Modifier.height(6.dp))
                         Text(
-                            text = "Downloading the APK… ${download.percent}%",
+                            text = buildString {
+                                append("Downloading in the background… ${download.percent}%")
+                                if (download.total > 0) {
+                                    append(
+                                        "  ·  ${download.bytes / 1_048_576} of " +
+                                            "${download.total / 1_048_576} MB"
+                                    )
+                                }
+                            },
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            text = "You can close PocketScan — the download keeps going and " +
+                                "you'll get a notification when it's ready to install.",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        TextButton(
+                            onClick = onCancelDownload,
+                            contentPadding = PaddingValues(horizontal = 0.dp, vertical = 4.dp)
+                        ) {
+                            Text("Cancel download", style = MaterialTheme.typography.labelSmall)
+                        }
                     }
 
                     is DownloadState.Failed -> Text(
@@ -113,6 +135,13 @@ fun UpdateAvailableDialog(
                     )
                 }
 
+                if (download is DownloadState.Ready) {
+                    Text(
+                        text = "The APK is already downloaded — tap Install to finish.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
                 if (download !is DownloadState.InProgress) {
                     TextButton(
                         onClick = onOpenInBrowser,
@@ -129,7 +158,10 @@ fun UpdateAvailableDialog(
             }
         },
         dismissButton = {
-            TextButton(onClick = onLater) { Text("Later") }
+            // Never "Later" while a download is running: closing the dialog doesn't stop it.
+            TextButton(onClick = onLater) {
+                Text(if (download is DownloadState.InProgress) "Hide" else "Later")
+            }
         }
     )
 }

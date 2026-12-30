@@ -10,6 +10,11 @@
         android:maxSdkVersion="28" />
     <!-- lets the in-app updater hand a downloaded release APK to the system installer -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <!-- the update download runs as a WorkManager foreground job, so it survives the app closing -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <!-- Android 13+: the download progress / "ready to install" notifications -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
     <uses-feature
         android:name="android.hardware.camera.any"
@@ -38,6 +43,22 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <!-- the notification's "ready to install" tap lands here, which opens the installer -->
+        <activity
+            android:name=".update.UpdateInstallActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+
+        <!-- the notification's Cancel action stops the WorkManager download -->
+        <receiver
+            android:name=".update.CancelUpdateReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="com.pocketscan.app.CANCEL_UPDATE_DOWNLOAD" />
+            </intent-filter>
+        </receiver>
 
         <provider
             android:name="androidx.core.content.FileProvider"
