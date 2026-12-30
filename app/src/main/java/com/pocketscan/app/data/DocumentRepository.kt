@@ -83,7 +83,7 @@ class DocumentRepository(
     suspend fun addPages(documentId: String, bitmaps: List<Bitmap>) =
         withContext(Dispatchers.IO) {
             var position = (dao.getPages(documentId).maxOfOrNull { it.position } ?: -1) + 1
-            bitmaps.forEach { bitmap -> insertPage(documentId, position++, it) }
+            bitmaps.forEach { bitmap -> insertPage(documentId, position++, bitmap) }
             refreshMeta(documentId)
         }
 
