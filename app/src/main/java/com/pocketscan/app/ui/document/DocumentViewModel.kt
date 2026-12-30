@@ -86,14 +86,19 @@ class DocumentViewModel(
         if (_uiState.value.busy) return
         viewModelScope.launch {
             _uiState.value = UiState(busy = true, status = "Preparing pages…")
-            val file = repository.exportSearchablePdf(documentId, ocrEngine) { progress ->
-                _uiState.value = UiState(busy = true, status = progress.label)
-            }
-            _uiState.value = if (file == null) {
-                UiState(message = "Nothing to export yet")
-            } else {
-                ShareUtils.shareFile(context, file, "application/pdf", "Share searchable PDF")
-                UiState()
+            try {
+                val file = repository.exportSearchablePdf(documentId, ocrEngine) { progress ->
+                    _uiState.value = UiState(busy = true, status = progress.label)
+                }
+                _uiState.value = when {
+                    file == null -> UiState(message = "Nothing to export yet")
+                    ShareUtils.shareFile(context, file, "application/pdf", "Share searchable PDF") ->
+                        UiState()
+                    else -> UiState(message = "The PDF was built, but no app could open the share sheet")
+                }
+            } catch (t: Throwable) {
+                // A failed export must never look like a crash: the OS would close the app.
+                _uiState.value = UiState(message = "Couldn't build the PDF: ${t.friendly()}")
             }
         }
     }
@@ -106,22 +111,39 @@ class DocumentViewModel(
         if (_uiState.value.busy) return
         viewModelScope.launch {
             _uiState.value = UiState(busy = true, status = "Preparing pages…")
-            val export = repository.exportSearchableImages(documentId, ocrEngine) { progress ->
-                _uiState.value = UiState(busy = true, status = progress.label)
-            }
-            if (export == null || export.images.isEmpty()) {
-                _uiState.value = UiState(message = "Nothing to export yet")
-                return@launch
-            }
+            try {
+                val export = repository.exportSearchableImages(documentId, ocrEngine) { progress ->
+                    _uiState.value = UiState(busy = true, status = progress.label)
+                }
+                if (export == null || export.images.isEmpty()) {
+                    _uiState.value = UiState(message = "Nothing to export yet")
+                    return@launch
+                }
 
-            ShareUtils.shareFiles(context, export.images, "image/jpeg", "Save searchable pages to…")
-            _uiState.value = UiState(
-                message = "Exported ${export.images.size} searchable JPG(s) · text saved as .txt"
-            )
+                val shared = ShareUtils.shareFiles(
+                    context,
+                    export.images,
+                    "image/jpeg",
+                    "Save searchable pages to…"
+                )
+                _uiState.value = UiState(
+                    message = if (shared) {
+                        "Exported ${export.images.size} searchable JPG(s) · text saved as .txt"
+                    } else {
+                        "Exported ${export.images.size} JPG(s), but no app could open the share sheet"
+                    }
+                )
+            } catch (t: Throwable) {
+                _uiState.value = UiState(message = "Couldn't export the images: ${t.friendly()}")
+            }
         }
     }
 
     fun clearMessage() {
         _uiState.value = _uiState.value.copy(message = null)
     }
+
+    /** Short, human-size explanation for the status bar — no stack traces in the UI. */
+    private fun Throwable.friendly(): String =
+        message?.takeIf { it.isNotBlank() } ?: javaClass.simpleName
 }

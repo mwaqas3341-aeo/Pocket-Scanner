@@ -20,7 +20,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
- * One screen for both jobs, the way CamScanner's editor feels: the page with its border
+ * One screen for both jobs: the page with its border
  * handles stays on screen while the filter strip sits underneath, so a preset can be judged
  * against the crop you are dragging and vice versa.
  *

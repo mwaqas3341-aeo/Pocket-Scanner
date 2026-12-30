@@ -47,7 +47,7 @@ fun offsetsToQuad(points: List<Offset>, size: Size): NormQuad = NormQuad(
 )
 
 /**
- * Handle ids, CamScanner-style: eight circles around the selection.
+ * Handle ids: eight circles around the selection.
  *
  *  * `0..3` — the four corners, each moves on its own.
  *  * `4..7` — the midpoint of edge `id - 4` (top, right, bottom, left). Dragging one
@@ -199,7 +199,7 @@ fun CropOverlay(
 
 /**
  * Loupe pinned to the corner of the preview opposite the handle you are dragging,
- * zoomed 3x with a crosshair on the exact pixel — the trick CamScanner uses to make
+ * zoomed 3x with a crosshair on the exact pixel — the trick that makes
  * corner placement accurate.
  */
 private fun DrawScope.drawMagnifier(image: ImageBitmap?, size: Size, focus: Offset) {

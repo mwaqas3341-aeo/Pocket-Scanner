@@ -96,14 +96,22 @@ class LibraryViewModel(
     fun sharePdf(document: DocumentEntity) {
         viewModelScope.launch {
             _uiState.value = UiState(busy = true, status = "Preparing pages…")
-            val file = repository.exportSearchablePdf(document.id, ocrEngine) { progress ->
-                _uiState.value = UiState(busy = true, status = progress.label)
-            }
-            _uiState.value = if (file == null) {
-                UiState(message = "Nothing to export")
-            } else {
-                ShareUtils.shareFile(context, file, "application/pdf", "Share searchable PDF")
-                UiState()
+            try {
+                val file = repository.exportSearchablePdf(document.id, ocrEngine) { progress ->
+                    _uiState.value = UiState(busy = true, status = progress.label)
+                }
+                _uiState.value = when {
+                    file == null -> UiState(message = "Nothing to export")
+                    ShareUtils.shareFile(context, file, "application/pdf", "Share searchable PDF") ->
+                        UiState()
+                    else -> UiState(message = "The PDF was built, but no app could open the share sheet")
+                }
+            } catch (t: Throwable) {
+                // Never let a failed export close the app.
+                _uiState.value = UiState(
+                    message = "Couldn't build the PDF: " +
+                        (t.message?.takeIf { it.isNotBlank() } ?: t.javaClass.simpleName)
+                )
             }
         }
     }

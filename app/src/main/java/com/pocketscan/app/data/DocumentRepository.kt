@@ -103,7 +103,7 @@ class DocumentRepository(
 
     /**
      * The next page in [documentId] after [afterPosition] that the user has not cropped yet
-     * — how a multi-shot capture walks the user through page after page, CamScanner style.
+     * — how a multi-shot capture walks the user through page after page, one at a time.
      */
     suspend fun nextUneditedPageId(documentId: String, afterPosition: Int): String? =
         withContext(Dispatchers.IO) {

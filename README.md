@@ -5,7 +5,7 @@
 
 > **Build status:** the project compiles cleanly on CI (unit tests + debug APK) — see the badge above.
 
-A complete, buildable Android app in the spirit of CamScanner: capture pages with the
+A complete, buildable Android app of its own: capture pages with the
 camera (or import from the gallery), auto-detect and correct the page edges, apply scan
 filters, keep a multi-page document library, and export **searchable** PDFs and JPGs with
 on-device ML Kit OCR.
@@ -61,11 +61,11 @@ only edited pages fall back to line layout.
 | **Import** | Android Photo Picker (no storage permission needed), multi-select up to 30 images, EXIF rotation honoured |
 | **Auto edge detection** | Sobel-gradient corner finder that scores every threshold's candidate by border brightness-step + area (so it locks onto the *paper*, not the text block), plus convexity and area sanity checks; falls back to the full frame |
 | **Crop / perspective correction** | 4-point homography (`Matrix.setPolyToPoly`) — turns a keystoned photo into a flat rectangle |
-| **One editor screen** | Crop and filter are **not** separate steps: the border handles and the filter strip are on screen together, so a preset is judged against the crop you are still dragging. (CamScanner splits them into "crop" then "enhance"; the handles, loupe, presets and equaliser are otherwise the same) |
-| **Manual crop UI** | CamScanner-style **eight handles**: the four corners move independently, and a dot on the middle of each side slides that whole edge so you can shorten or widen the selection without touching corners. Plus a 3× magnifier loupe while dragging, dimmed outside area and rule-of-thirds guides |
-| **Manual adjustments** | CamScanner's equaliser: **brightness, contrast and detail** (unsharp mask) sliders per page, applied on top of the filter and saved with the page (DB v3 — existing scans are migrated, not wiped) |
-| **Filters** | Seven presets matching CamScanner — Original, Auto, **Lighten**, **Magic Color**, Gray, B&W, **B&W 2** — presented as a strip of **live swatches of your own page with the preset name written on each card**
-         (new pages start on **Magic Color**, like CamScanner). Filters run *after* the perspective crop, so only pixels inside the four corners are ever processed or saved |
+| **One editor screen** | Crop and filter are **not** separate steps: the border handles and the filter strip are on screen together, so a preset is judged against the crop you are still dragging. Most scanner apps split them into "crop" then "enhance"; here the handles, the loupe, the presets and the equaliser are judged in one pass) |
+| **Manual crop UI** | **Eight handles**: the four corners move independently, and a dot on the middle of each side slides that whole edge so you can shorten or widen the selection without touching corners. Plus a 3× magnifier loupe while dragging, dimmed outside area and rule-of-thirds guides |
+| **Manual adjustments** | The equaliser: **brightness, contrast and detail** (unsharp mask) sliders per page, applied on top of the filter and saved with the page (DB v3 — existing scans are migrated, not wiped) |
+| **Filters** | Seven presets — Original, Auto, **Lighten**, **Magic Color**, Gray, B&W, **B&W 2** — presented as a strip of **live swatches of your own page with the preset name written on each card**
+         (new pages start on **Magic Color**). Filters run *after* the perspective crop, so only pixels inside the four corners are ever processed or saved |
 | **Rotation** | 90° rotate baked into the stored original |
 | **Documents** | Multi-page documents, reorder, delete pages, rename, delete document, thumbnails, per-page "text ✓" badge |
 | **Searchable PDF** | Image + invisible text layer, built from per-word OCR boxes (`PdfPage` in `PdfExporter`); pages whose text was hand-edited fall back to invisible line layout so they stay searchable |

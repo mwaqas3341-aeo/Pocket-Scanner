@@ -1,7 +1,7 @@
 package com.pocketscan.app.scan
 
 /**
- * The manual "equaliser" that CamScanner puts under brightness / contrast / detail.
+ * The manual "equaliser" behind the brightness / contrast / detail sliders.
  *
  * Values are stored per page and applied *after* the crop and the filter, so they
  * are always reversible: the untouched capture is still on disk.

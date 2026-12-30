@@ -22,7 +22,7 @@ class DocumentProcessor {
      * Warp (if needed) → filter → manual adjustments. Returns a NEW bitmap unless
      * nothing changed.
      *
-     * The order matters and matches CamScanner: geometry first, then the preset, then
+     * The order matters: geometry first, then the preset, then
      * the equaliser on top of it. Because the crop happens first, the background around
      * the page is gone before any pixel value is touched.
      */
@@ -237,7 +237,7 @@ class DocumentProcessor {
      * Otsu-thresholded black & white.
      *
      * [soft] keeps a narrow transition band so scanned strokes stay smooth; with
-     * `soft = false` the image is forced to pure 0/255, which is what CamScanner's
+     * `soft = false` the image is forced to pure 0/255, which is what a scan needs
      * "B&W 2" does and why it compresses so well.
      */
     private fun blackAndWhite(pixels: IntArray, soft: Boolean) {

@@ -320,6 +320,13 @@ fun LibraryScreen(
             text = {
                 Text(
                     "Version ${BuildConfig.VERSION_NAME}\n\n" +
+                        "PocketScan's own toolkit:\n" +
+                        "\u2022 camera or gallery \u2192 auto edge detection \u2192 crop + filters on one screen\n" +
+                        "\u2022 seven scan filters, brightness / contrast / detail per page\n" +
+                        "\u2022 multi-page documents: reorder, rename, re-crop any page\n" +
+                        "\u2022 on-device OCR with editable text that updates the document\n" +
+                        "\u2022 searchable PDF (invisible text layer) and searchable JPGs\n" +
+                        "\u2022 library search that returns the exact page\n\n" +
                         "Scans, PDFs and recognised text never leave this device. " +
                         "PocketScan now and then asks the developer's release page whether a newer " +
                         "version exists, and always asks before updating.\n\n" +

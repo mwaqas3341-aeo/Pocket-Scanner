@@ -3,7 +3,7 @@ package com.pocketscan.app.scan
 /**
  * The image treatments offered in the crop/filter editor.
  *
- * Mirrors CamScanner's presets (Original / Lighten / Magic Color / Grayscale / B&W /
+ * The seven presets (Original / Lighten / Magic Color / Grayscale / B&W /
  * B&W 2) plus an explicit Auto. [id] values are persisted in the database, so never
  * rename them — add new presets at the end instead.
  */

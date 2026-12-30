@@ -109,7 +109,7 @@ fun PocketScanNavHost() {
                             navController.navigate(Routes.document(documentId))
                         }
                         if (firstPageId != null) {
-                            // CamScanner goes camera → border adjustment directly.
+                            // Go camera → border adjustment directly.
                             navController.navigate(Routes.crop(firstPageId, documentId, chain = true))
                         }
                     }

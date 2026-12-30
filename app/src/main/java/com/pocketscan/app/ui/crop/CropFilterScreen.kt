@@ -68,7 +68,7 @@ import kotlin.math.roundToInt
 /**
  * The page editor: crop and filter together on one screen.
  *
- * CamScanner's manual walks through "crop" and then "enhance" as two steps; this screen
+ * Most scanners walk through "crop" and then "enhance" as two steps; this screen
  * keeps the border handles and the filter strip on screen at the same time, so a preset can
  * be judged while the crop is being adjusted. It opens automatically after a capture or an
  * import, and hands off to the next uncropped page when saved.
@@ -296,7 +296,7 @@ private fun FilterRow(
                 }
             }
 
-            // The equaliser entry point, like CamScanner's slider button next to the filters.
+            // The equaliser entry point, next to the filter strip.
             Surface(
                 onClick = onOpenAdjust,
                 shape = RoundedCornerShape(10.dp),
@@ -349,7 +349,7 @@ private fun FilterRow(
 
 /**
  * One swatch in the filter strip: the page itself rendered through that preset, with
- * the preset's name written across the bottom of the thumbnail (CamScanner layout).
+ * the preset's name written across the bottom of the thumbnail.
  */
 @Composable
 private fun FilterCard(
@@ -429,7 +429,7 @@ private fun FilterCard(
 }
 
 /**
- * Brightness / contrast / detail sliders — CamScanner's "equaliser" panel. Changes are
+ * Brightness / contrast / detail sliders — the "equaliser" panel. Changes are
  * applied to the preview live (debounced) and persisted per page on save.
  */
 @Composable

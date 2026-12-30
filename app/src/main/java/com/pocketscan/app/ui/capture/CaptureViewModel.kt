@@ -44,7 +44,7 @@ class CaptureViewModel(
     /**
      * Decodes the captures and writes them into a document, then hands back the pages that
      * were just created so the caller can jump straight into the crop editor for the first
-     * one (CamScanner goes camera → border adjustment with no stop in between).
+     * one: camera → border adjustment, with no stop in between.
      */
     fun finish(onDone: (documentId: String, firstPageId: String?) -> Unit) {
         val paths = _captured.value
