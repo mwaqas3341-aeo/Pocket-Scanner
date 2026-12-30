@@ -4,6 +4,7 @@ import android.graphics.Bitmap
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.pocketscan.app.data.DocumentRepository
+import com.pocketscan.app.scan.Adjustments
 import com.pocketscan.app.scan.DocumentProcessor
 import com.pocketscan.app.scan.NormQuad
 import com.pocketscan.app.scan.QuadDetector
@@ -34,6 +35,8 @@ class CropFilterViewModel(
         val processedPreview: Bitmap? = null,
         val quad: NormQuad = NormQuad.FULL,
         val filter: ScanFilter = ScanFilter.ORIGINAL,
+        /** Brightness / contrast / detail, applied on top of the filter. */
+        val adjustments: Adjustments = Adjustments.NONE,
         /** One small filtered preview per preset, for the filter strip. */
         val filterPreviews: Map<ScanFilter, Bitmap> = emptyMap(),
         val rotation: Int = 0,
@@ -77,7 +80,8 @@ class CropFilterViewModel(
                     loading = false,
                     originalPreview = bitmap,
                     quad = savedQuad ?: NormQuad.FULL,
-                    filter = filter
+                    filter = filter,
+                    adjustments = Adjustments(page.brightness, page.contrast, page.detail)
                 )
             }
 
@@ -117,6 +121,32 @@ class CropFilterViewModel(
     fun onFilterChange(filter: ScanFilter) {
         _state.update { it.copy(filter = filter) }
         rebuildPreview()
+        rebuildFilterPreviews()
+    }
+
+    /** Equaliser slider moved. Debounced through [rebuildPreview] like a crop drag. */
+    fun onBrightnessChange(value: Int) {
+        _state.update { it.copy(adjustments = it.adjustments.copy(brightness = value.coerceIn(-100, 100))) }
+        rebuildPreview()
+        rebuildFilterPreviews()
+    }
+
+    fun onContrastChange(value: Int) {
+        _state.update { it.copy(adjustments = it.adjustments.copy(contrast = value.coerceIn(-100, 100))) }
+        rebuildPreview()
+        rebuildFilterPreviews()
+    }
+
+    fun onDetailChange(value: Int) {
+        _state.update { it.copy(adjustments = it.adjustments.copy(detail = value.coerceIn(0, 100))) }
+        rebuildPreview()
+        rebuildFilterPreviews()
+    }
+
+    fun resetAdjustments() {
+        _state.update { it.copy(adjustments = Adjustments.NONE) }
+        rebuildPreview()
+        rebuildFilterPreviews()
     }
 
     fun rotateClockwise() {
@@ -156,7 +186,9 @@ class CropFilterViewModel(
                 } else {
                     processor.warp(source, snapshot.quad, FILTER_THUMB_DIM)
                 }
-                ScanFilter.entries.associateWith { processor.applyFilter(cropped, it) }
+                ScanFilter.entries.associateWith {
+                    processor.applyAdjustments(processor.applyFilter(cropped, it), snapshot.adjustments)
+                }
             }
             _state.update { it.copy(filterPreviews = previews) }
         }
@@ -169,7 +201,13 @@ class CropFilterViewModel(
             val snapshot = _state.value
             val source = previewSource ?: return@launch
             val processed = withContext(Dispatchers.Default) {
-                processor.process(source, snapshot.quad, snapshot.filter, PREVIEW_OUTPUT_DIM)
+                processor.process(
+                    source,
+                    snapshot.quad,
+                    snapshot.filter,
+                    PREVIEW_OUTPUT_DIM,
+                    snapshot.adjustments
+                )
             }
             _state.update { it.copy(processedPreview = processed) }
         }
@@ -185,7 +223,8 @@ class CropFilterViewModel(
                     pageId = pageId,
                     quad = snapshot.quad,
                     filter = snapshot.filter,
-                    rotationDegrees = snapshot.rotation
+                    rotationDegrees = snapshot.rotation,
+                    adjustments = snapshot.adjustments
                 )
                 _state.update { it.copy(saving = false) }
                 onSaved()

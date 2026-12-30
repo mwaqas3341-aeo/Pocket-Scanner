@@ -2,8 +2,10 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <uses-permission android:name="android.permission.CAMERA" />
-    <!-- only used to check GitHub for a newer release -->
+    <!-- only used to check GitHub for a newer release and download its APK -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- lets the in-app updater hand a downloaded release APK to the system installer -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
     <uses-feature
         android:name="android.hardware.camera.any"

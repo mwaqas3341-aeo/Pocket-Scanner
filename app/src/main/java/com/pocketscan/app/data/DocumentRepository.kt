@@ -10,6 +10,7 @@ import com.pocketscan.app.ocr.OcrResult
 import com.pocketscan.app.ocr.OcrWordCodec
 import com.pocketscan.app.scan.DocumentProcessor
 import com.pocketscan.app.scan.ImageStore
+import com.pocketscan.app.scan.Adjustments
 import com.pocketscan.app.scan.NormQuad
 import com.pocketscan.app.scan.PdfExporter
 import com.pocketscan.app.scan.PdfPage
@@ -96,7 +97,7 @@ class DocumentRepository(
                 documentId = documentId,
                 position = position,
                 originalPath = path,
-                filter = ScanFilter.ORIGINAL.id
+                filter = ScanFilter.MAGIC_COLOR.id
             )
         )
     }
@@ -104,20 +105,24 @@ class DocumentRepository(
     // ------------------------------------------------------------------- edits
 
     /**
-     * Applies rotation + perspective correction + filter to a page and stores the result.
-     * Passing [NormQuad.FULL] with [ScanFilter.ORIGINAL] resets the page to the raw capture.
+     * Applies rotation + perspective correction + filter + manual adjustments to a page
+     * and stores the result. Passing [NormQuad.FULL], [ScanFilter.ORIGINAL] and neutral
+     * adjustments resets the page to the raw capture.
      */
     suspend fun applyEdit(
         pageId: String,
         quad: NormQuad,
         filter: ScanFilter,
-        rotationDegrees: Int = 0
+        rotationDegrees: Int = 0,
+        adjustments: Adjustments = Adjustments.NONE
     ) = withContext(Dispatchers.Default) {
         val page = dao.getPage(pageId) ?: return@withContext
         val original = imageStore.loadBitmap(page.originalPath) ?: return@withContext
 
         val rotated = processor.rotate(original, rotationDegrees)
-        val shouldReset = quad.isFull() && filter == ScanFilter.ORIGINAL && rotationDegrees % 360 == 0
+        val adj = adjustments.clamped()
+        val shouldReset = quad.isFull() && filter == ScanFilter.ORIGINAL &&
+            rotationDegrees % 360 == 0 && adj.isIdentity
 
         if (shouldReset) {
             imageStore.deleteFile(page.processedPath)
@@ -126,6 +131,9 @@ class DocumentRepository(
                     processedPath = null,
                     quad = null,
                     filter = ScanFilter.ORIGINAL.id,
+                    brightness = 0,
+                    contrast = 0,
+                    detail = 0,
                     // The image changed, so any cached OCR is stale.
                     ocrText = null,
                     ocrWords = null,
@@ -145,7 +153,7 @@ class DocumentRepository(
                 page.originalPath
             }
 
-        val processed = processor.process(rotated, quad, filter)
+        val processed = processor.process(rotated, quad, filter, adjustments = adj)
         val processedPath = imageStore.saveProcessed(page.documentId, page.id, processed)
 
         dao.updatePage(
@@ -154,6 +162,9 @@ class DocumentRepository(
                 processedPath = processedPath,
                 quad = quad.encode(),
                 filter = filter.id,
+                brightness = adj.brightness,
+                contrast = adj.contrast,
+                detail = adj.detail,
                 ocrText = null,
                 ocrWords = null,
                 ocrSourcePath = null

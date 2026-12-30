@@ -1,5 +1,6 @@
 package com.pocketscan.app.data.db
 
+import androidx.room.ColumnInfo
 import androidx.room.Embedded
 import androidx.room.Entity
 import androidx.room.ForeignKey
@@ -47,7 +48,19 @@ data class PageEntity(
     /** Encoded [com.pocketscan.app.ocr.OcrWordCodec] word boxes for the PDF text layer. */
     val ocrWords: String? = null,
     /** Which image file the OCR was run against; used to invalidate the cache. */
-    val ocrSourcePath: String? = null
+    val ocrSourcePath: String? = null,
+    /**
+     * Manual equaliser, applied after the filter. -100..100, 0 = untouched.
+     *
+     * The explicit SQL default matters: the v2→v3 migration adds these columns with
+     * `DEFAULT 0`, and Room compares column defaults when it validates a migration.
+     * Declaring the same default here keeps a fresh install and an upgraded install
+     * byte-identical, so the upgrade doesn't trip schema validation (and doesn't fall
+     * back to a destructive migration).
+     */
+    @ColumnInfo(defaultValue = "0") val brightness: Int = 0,
+    @ColumnInfo(defaultValue = "0") val contrast: Int = 0,
+    @ColumnInfo(defaultValue = "0") val detail: Int = 0
 ) {
     /** What should be shown / exported for this page. */
     val displayPath: String get() = processedPath ?: originalPath

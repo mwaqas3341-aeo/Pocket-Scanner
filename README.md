@@ -37,7 +37,9 @@ automatically invalidates and refreshes its text instead of showing stale result
 | **Auto edge detection** | Sobel-gradient corner finder that scores every threshold's candidate by border brightness-step + area (so it locks onto the *paper*, not the text block), plus convexity and area sanity checks; falls back to the full frame |
 | **Crop / perspective correction** | 4-point homography (`Matrix.setPolyToPoly`) — turns a keystoned photo into a flat rectangle |
 | **Manual crop UI** | CamScanner-style **eight handles**: the four corners move independently, and a dot on the middle of each side slides that whole edge so you can shorten or widen the selection without touching corners. Plus a 3× magnifier loupe while dragging, dimmed outside area and rule-of-thirds guides |
-| **Filters** | Seven presets matching CamScanner — Original, Auto, **Lighten**, **Magic Color**, Gray, B&W, **B&W 2** — presented as a strip of **live swatches of your own page with the preset name written on each card**. Filters run *after* the perspective crop, so only pixels inside the four corners are ever processed or saved |
+| **Manual adjustments** | CamScanner's equaliser: **brightness, contrast and detail** (unsharp mask) sliders per page, applied on top of the filter and saved with the page (DB v3 — existing scans are migrated, not wiped) |
+| **Filters** | Seven presets matching CamScanner — Original, Auto, **Lighten**, **Magic Color**, Gray, B&W, **B&W 2** — presented as a strip of **live swatches of your own page with the preset name written on each card**
+         (new pages start on **Magic Color**, like CamScanner). Filters run *after* the perspective crop, so only pixels inside the four corners are ever processed or saved |
 | **Rotation** | 90° rotate baked into the stored original |
 | **Documents** | Multi-page documents, reorder, delete pages, rename, delete document, thumbnails, per-page "text ✓" badge |
 | **Searchable PDF** | Image + invisible text layer, built from per-word OCR boxes (`PdfPage` in `PdfExporter`) |
@@ -45,7 +47,7 @@ automatically invalidates and refreshes its text instead of showing stale result
 | **OCR** | ML Kit on-device (offline, no key, no per-scan cost), per-page cache, progress UI, re-run |
 | **Library** | Search across document names, aggregate text **and individual pages** |
 | **Tests** | JVM unit tests for the quad codec and the OCR word-box codec (`app/src/test`) |
-| **Updates** | App checks GitHub Releases itself and offers **Update now / Later**; "Later" remembers that version |
+| **Updates** | App checks GitHub Releases on launch **and on every return to the foreground**, offers **Update now / Later**, downloads the APK in-app and opens the installer (browser fallback); "Later" remembers that version |
 | **CI/CD** | GitHub Actions: every push builds + tests, every `v*` tag publishes a signed APK release |
 | **Storage** | App-private (`filesDir/documents/<docId>/`); the only network call is the update check |
 
@@ -88,15 +90,23 @@ Not included: cloud sync API, handwriting/Urdu script, watermarks, folders.
 The APK ships through **GitHub Releases**, and the app updates itself:
 
 ```
-git tag v1.0.1 && git push origin v1.0.1
+git tag v1.2.0 && git push origin v1.2.0
         ↓  GitHub Actions builds a signed APK and publishes the release
-        ↓  installed apps poll api.github.com on launch (max once per 6 h)
+        ↓  installed apps poll api.github.com on launch and on every return to the
+           foreground (at most once per 30 min), so the popup appears the next time
+           the app is opened after a release
         ↓  "Update available — [Update now] [Later]"
 ```
 
-* **Update now** → browser downloads the APK → Android installs in place (scans are kept).
+* **Update now** → the APK is downloaded *inside the app* (`DownloadManager`, progress bar in
+  the dialog) and handed straight to the Android installer, so the update installs in place and
+  the scans are kept. If the device refuses (no installer, or "install unknown apps" not allowed)
+  the app falls back to opening the release page in the browser — there is also an explicit
+  **Open on GitHub** link in the dialog.
 * **Later** → that version is remembered; the dialog only returns for a *newer* release.
-* Manual check: **library ⋮ → Check for updates**.
+* Manual check: **library ⋮ → Check for updates** (tells you "you're on the latest version"
+  if there is nothing new, or "couldn't reach GitHub" when offline).
+* The prompt shows the release notes straight from the GitHub release body.
 
 Setup (signing key + 4 GitHub secrets) is a one-time, 5-minute job:
 see **[RELEASING.md](RELEASING.md)**.

@@ -28,6 +28,7 @@ import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.CropFree
 import androidx.compose.material.icons.filled.RotateRight
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.RestartAlt
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -36,6 +37,8 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Slider
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
@@ -44,7 +47,9 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -54,8 +59,10 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import kotlin.math.roundToInt
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.pocketscan.app.scan.Adjustments
 import com.pocketscan.app.scan.ScanFilter
 import android.graphics.Bitmap
 import com.pocketscan.app.ui.containerFactory
@@ -79,6 +86,7 @@ fun CropFilterScreen(
     )
 
     val state by viewModel.state.collectAsStateWithLifecycle()
+    var showAdjust by remember { mutableStateOf(false) }
 
     Scaffold(
         topBar = {
@@ -128,7 +136,9 @@ fun CropFilterScreen(
                             EditorMode.FILTER -> FilterRow(
                                 selected = state.filter,
                                 previews = state.filterPreviews,
-                                onSelect = viewModel::onFilterChange
+                                adjustments = state.adjustments,
+                                onSelect = viewModel::onFilterChange,
+                                onOpenAdjust = { showAdjust = true }
                             )
                         }
                     }
@@ -201,6 +211,19 @@ fun CropFilterScreen(
                     }
                 }
             }
+        }
+    }
+
+    if (showAdjust) {
+        ModalBottomSheet(onDismissRequest = { showAdjust = false }) {
+            AdjustSheet(
+                adjustments = state.adjustments,
+                onBrightness = viewModel::onBrightnessChange,
+                onContrast = viewModel::onContrastChange,
+                onDetail = viewModel::onDetailChange,
+                onReset = viewModel::resetAdjustments,
+                onDone = { showAdjust = false }
+            )
         }
     }
 
@@ -321,7 +344,9 @@ private fun CropControls(
 private fun FilterRow(
     selected: ScanFilter,
     previews: Map<ScanFilter, Bitmap>,
-    onSelect: (ScanFilter) -> Unit
+    adjustments: Adjustments,
+    onSelect: (ScanFilter) -> Unit,
+    onOpenAdjust: () -> Unit
 ) {
     Column {
         Text(
@@ -331,17 +356,60 @@ private fun FilterRow(
             modifier = Modifier.padding(horizontal = 24.dp)
         )
         Spacer(Modifier.height(8.dp))
-        LazyRow(
-            contentPadding = PaddingValues(horizontal = 16.dp),
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            items(ScanFilter.entries.toList(), key = { it.id }) { filter ->
-                FilterCard(
-                    filter = filter,
-                    preview = previews[filter],
-                    selected = filter == selected,
-                    onClick = { onSelect(filter) }
-                )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            LazyRow(
+                modifier = Modifier.weight(1f),
+                contentPadding = PaddingValues(start = 16.dp, end = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                items(ScanFilter.entries.toList(), key = { it.id }) { filter ->
+                    FilterCard(
+                        filter = filter,
+                        preview = previews[filter],
+                        selected = filter == selected,
+                        onClick = { onSelect(filter) }
+                    )
+                }
+            }
+
+            // The equaliser entry point, like CamScanner's slider button next to the filters.
+            Surface(
+                onClick = onOpenAdjust,
+                shape = RoundedCornerShape(10.dp),
+                color = if (adjustments.isIdentity) {
+                    MaterialTheme.colorScheme.surfaceVariant
+                } else {
+                    MaterialTheme.colorScheme.primaryContainer
+                },
+                modifier = Modifier
+                    .padding(end = 16.dp)
+                    .size(width = 56.dp, height = 96.dp)
+            ) {
+                Column(
+                    modifier = Modifier.fillMaxSize(),
+                    verticalArrangement = Arrangement.Center,
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Tune,
+                        contentDescription = "Adjust brightness, contrast and detail",
+                        modifier = Modifier.size(22.dp)
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = "Adjust",
+                        style = MaterialTheme.typography.labelSmall,
+                        maxLines = 1
+                    )
+                    if (!adjustments.isIdentity) {
+                        Spacer(Modifier.height(2.dp))
+                        Box(
+                            modifier = Modifier
+                                .size(6.dp)
+                                .background(MaterialTheme.colorScheme.primary, CircleShape)
+                        )
+                    }
+                }
             }
         }
         Spacer(Modifier.height(6.dp))
@@ -350,6 +418,92 @@ private fun FilterRow(
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.primary,
             modifier = Modifier.padding(horizontal = 24.dp)
+        )
+    }
+}
+
+/**
+ * Brightness / contrast / detail sliders — CamScanner's "equaliser" panel. Changes are
+ * applied to the preview live (debounced) and persisted per page on save.
+ */
+@Composable
+private fun AdjustSheet(
+    adjustments: Adjustments,
+    onBrightness: (Int) -> Unit,
+    onContrast: (Int) -> Unit,
+    onDetail: (Int) -> Unit,
+    onReset: () -> Unit,
+    onDone: () -> Unit
+) {
+    Column(modifier = Modifier.padding(horizontal = 24.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = "Adjust",
+                style = MaterialTheme.typography.titleMedium,
+                modifier = Modifier.weight(1f)
+            )
+            if (!adjustments.isIdentity) {
+                TextButton(onClick = onReset) { Text("Reset") }
+            }
+            Button(onClick = onDone) { Text("Done") }
+        }
+
+        AdjustSlider(
+            label = "Brightness",
+            value = adjustments.brightness,
+            range = -100..100,
+            onChange = onBrightness
+        )
+        AdjustSlider(
+            label = "Contrast",
+            value = adjustments.contrast,
+            range = -100..100,
+            onChange = onContrast
+        )
+        AdjustSlider(
+            label = "Detail",
+            value = adjustments.detail,
+            range = 0..100,
+            onChange = onDetail
+        )
+
+        Spacer(Modifier.height(8.dp))
+        Text(
+            text = "Applies to this page only, on top of the selected filter.",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Spacer(Modifier.height(28.dp))
+    }
+}
+
+@Composable
+private fun AdjustSlider(
+    label: String,
+    value: Int,
+    range: IntRange,
+    onChange: (Int) -> Unit
+) {
+    Column(modifier = Modifier.padding(top = 14.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(label, style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f))
+            Text(
+                text = when {
+                    range.first < 0 && value > 0 -> "+$value"
+                    else -> value.toString()
+                },
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.primary
+            )
+        }
+        Slider(
+            value = value.toFloat(),
+            onValueChange = { onChange(it.roundToInt()) },
+            valueRange = range.first.toFloat()..range.last.toFloat(),
+            steps = 0
         )
     }
 }

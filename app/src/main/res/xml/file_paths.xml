@@ -3,4 +3,6 @@
     <files-path name="documents" path="documents/" />
     <files-path name="exports" path="exports/" />
     <cache-path name="cache" path="." />
+    <!-- downloaded update APKs handed to the system installer -->
+    <external-files-path name="updates" path="Download/updates/" />
 </paths>

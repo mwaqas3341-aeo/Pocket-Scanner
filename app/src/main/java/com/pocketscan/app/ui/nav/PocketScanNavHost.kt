@@ -3,9 +3,13 @@ package com.pocketscan.app.ui.nav
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavType
@@ -51,6 +55,17 @@ fun PocketScanNavHost() {
     val updateState by updateViewModel.state.collectAsStateWithLifecycle()
 
     LaunchedEffect(Unit) { updateViewModel.checkIfDue() }
+
+    // Also look for a new release whenever the app comes back to the foreground — that is
+    // when users expect the "update available" popup to appear.
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) updateViewModel.checkIfDue()
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
 
     Box(modifier = Modifier.fillMaxSize()) {
         NavHost(navController = navController, startDestination = Routes.LIBRARY) {
@@ -125,7 +140,9 @@ fun PocketScanNavHost() {
             UpdateAvailableDialog(
                 info = info,
                 installedVersion = updateState.installedVersion,
-                onUpdateNow = { updateViewModel.openDownload() },
+                download = updateState.download,
+                onUpdateNow = { updateViewModel.startUpdate() },
+                onOpenInBrowser = { updateViewModel.openInBrowser() },
                 onLater = { updateViewModel.remindLater() }
             )
         }

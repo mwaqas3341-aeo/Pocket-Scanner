@@ -2,6 +2,7 @@ package com.pocketscan.app.ui.update
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -14,6 +15,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowCircleUp
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -21,6 +23,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
+import com.pocketscan.app.update.DownloadState
 import com.pocketscan.app.update.UpdateInfo
 
 /**
@@ -33,9 +36,12 @@ import com.pocketscan.app.update.UpdateInfo
 fun UpdateAvailableDialog(
     info: UpdateInfo,
     installedVersion: String,
+    download: DownloadState = DownloadState.Idle,
     onUpdateNow: () -> Unit,
+    onOpenInBrowser: () -> Unit,
     onLater: () -> Unit
 ) {
+    val busy = download is DownloadState.InProgress
     AlertDialog(
         onDismissRequest = onLater,
         icon = {
@@ -78,16 +84,49 @@ fun UpdateAvailableDialog(
                     }
                 }
 
-                Spacer(Modifier.height(10.dp))
-                Text(
-                    text = "The download opens in your browser. Your scans stay on this device.",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+                Spacer(Modifier.height(12.dp))
+                when (download) {
+                    is DownloadState.InProgress -> {
+                        LinearProgressIndicator(
+                            progress = { download.percent / 100f },
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            text = "Downloading the APK… ${download.percent}%",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+
+                    is DownloadState.Failed -> Text(
+                        text = "${download.message}. Tap \"Open on GitHub\" to download it in your browser instead.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.error
+                    )
+
+                    else -> Text(
+                        text = "PocketScan downloads the APK and opens the installer for you. " +
+                            "If Android blocks it, use \"Open on GitHub\". Your scans stay on this device.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+
+                if (download !is DownloadState.InProgress) {
+                    TextButton(
+                        onClick = onOpenInBrowser,
+                        contentPadding = PaddingValues(horizontal = 0.dp, vertical = 4.dp)
+                    ) {
+                        Text("Open on GitHub", style = MaterialTheme.typography.labelSmall)
+                    }
+                }
             }
         },
         confirmButton = {
-            TextButton(onClick = onUpdateNow) { Text("Update now") }
+            TextButton(onClick = onUpdateNow, enabled = !busy) {
+                Text(if (download is DownloadState.Ready) "Install" else "Update now")
+            }
         },
         dismissButton = {
             TextButton(onClick = onLater) { Text("Later") }

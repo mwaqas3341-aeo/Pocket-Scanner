@@ -18,15 +18,60 @@ import kotlin.math.roundToInt
  */
 class DocumentProcessor {
 
-    /** Warp (if needed) then colour-process. Returns a NEW bitmap unless nothing changed. */
+    /**
+     * Warp (if needed) → filter → manual adjustments. Returns a NEW bitmap unless
+     * nothing changed.
+     *
+     * The order matters and matches CamScanner: geometry first, then the preset, then
+     * the equaliser on top of it. Because the crop happens first, the background around
+     * the page is gone before any pixel value is touched.
+     */
     fun process(
         src: Bitmap,
         quad: NormQuad?,
         filter: ScanFilter,
-        maxDimension: Int = MAX_OUTPUT_DIMENSION
+        maxDimension: Int = MAX_OUTPUT_DIMENSION,
+        adjustments: Adjustments = Adjustments.NONE
     ): Bitmap {
         val warped = if (quad == null || quad.isFull()) src else warp(src, quad, maxDimension)
-        return applyFilter(warped, filter)
+        val filtered = applyFilter(warped, filter)
+        return applyAdjustments(filtered, adjustments)
+    }
+
+    /**
+     * Brightness / contrast / detail. Brightness and contrast share one lookup table
+     * (a per-pixel multiply-add); detail is an unsharp mask, i.e. the pixel minus a
+     * 3×3 average of its neighbourhood, added back with the chosen strength.
+     */
+    fun applyAdjustments(src: Bitmap, adjustments: Adjustments): Bitmap {
+        val adj = adjustments.clamped()
+        if (adj.isIdentity) return src
+
+        val w = src.width
+        val h = src.height
+        if (w < 3 || h < 3) return src
+
+        val pixels = IntArray(w * h)
+        src.getPixels(pixels, 0, w, 0, 0, w, h)
+
+        if (adj.brightness != 0 || adj.contrast != 0) {
+            val gain = 1f + adj.contrast / 100f
+            val lift = adj.brightness * 1.28f
+            val lut = IntArray(256) { v ->
+                ((v - 128f) * gain + 128f + lift).roundToInt().coerceIn(0, 255)
+            }
+            for (i in pixels.indices) {
+                val p = pixels[i]
+                val a = (p ushr 24) and 0xFF
+                pixels[i] = argb(a, lut[(p shr 16) and 0xFF], lut[(p shr 8) and 0xFF], lut[p and 0xFF])
+            }
+        }
+
+        if (adj.detail > 0) {
+            unsharp(pixels, w, h, adj.detail / 100f * 1.5f)
+        }
+
+        return Bitmap.createBitmap(pixels, w, h, Bitmap.Config.ARGB_8888)
     }
 
     /**
@@ -240,6 +285,37 @@ class DocumentProcessor {
                 else -> (((v - lowCut) / (highCut - lowCut)) * 255f).roundToInt().coerceIn(0, 255)
             }
             pixels[i] = argb(255, out, out, out)
+        }
+    }
+
+    /** 3×3 unsharp mask, clamped. Reads from a copy so the pass is order-independent. */
+    private fun unsharp(pixels: IntArray, w: Int, h: Int, amount: Float) {
+        val src = pixels.copyOf()
+        for (y in 1 until h - 1) {
+            val row = y * w
+            for (x in 1 until w - 1) {
+                val i = row + x
+                val p = src[i]
+                var rSum = 0
+                var gSum = 0
+                var bSum = 0
+                for (dy in -1..1) {
+                    val base = i + dy * w
+                    for (dx in -1..1) {
+                        val q = src[base + dx]
+                        rSum += (q shr 16) and 0xFF
+                        gSum += (q shr 8) and 0xFF
+                        bSum += q and 0xFF
+                    }
+                }
+                val r = (p shr 16) and 0xFF
+                val g = (p shr 8) and 0xFF
+                val b = p and 0xFF
+                val outR = (r + amount * (r - rSum / 9f)).roundToInt().coerceIn(0, 255)
+                val outG = (g + amount * (g - gSum / 9f)).roundToInt().coerceIn(0, 255)
+                val outB = (b + amount * (b - bSum / 9f)).roundToInt().coerceIn(0, 255)
+                pixels[i] = argb((p ushr 24) and 0xFF, outR, outG, outB)
+            }
         }
     }
 
