@@ -24,6 +24,7 @@ import com.pocketscan.app.ui.document.DocumentScreen
 import com.pocketscan.app.ui.library.LibraryScreen
 import com.pocketscan.app.ui.ocr.OcrScreen
 import com.pocketscan.app.ui.update.UpdateAvailableDialog
+import com.pocketscan.app.ui.update.UpdateCheckDialog
 import com.pocketscan.app.update.UpdateViewModel
 
 object Routes {
@@ -132,6 +133,18 @@ fun PocketScanNavHost() {
                 OcrScreen(
                     documentId = documentId,
                     onBack = { navController.popBackStack() }
+                )
+            }
+        }
+
+        // The "what happened" dialog for a manual check — only when there is no update
+        // dialog to show, otherwise the two would stack on top of each other.
+        if (updateState.available == null) {
+            updateState.manualReport?.let { report ->
+                UpdateCheckDialog(
+                    report = report,
+                    onCopy = { updateViewModel.copyReport() },
+                    onDismiss = { updateViewModel.dismissReport() }
                 )
             }
         }

@@ -46,7 +46,9 @@ class UpdateViewModel(private val context: Context) : ViewModel() {
         val checking: Boolean = false,
         val available: UpdateInfo? = null,
         val installedVersion: String = BuildConfig.VERSION_NAME,
-        val download: DownloadState = DownloadState.Idle
+        val download: DownloadState = DownloadState.Idle,
+        /** Set after a *manual* check so the user always sees an answer, success or not. */
+        val manualReport: String? = null
     )
 
     private val prefs =
@@ -65,35 +67,76 @@ class UpdateViewModel(private val context: Context) : ViewModel() {
     }
 
     /** Called from the "Check for updates" menu item. */
-    fun checkNow() = check(manual = true)
+    fun checkNow() {
+        Toast.makeText(context, "Checking GitHub…", Toast.LENGTH_SHORT).show()
+        check(manual = true)
+    }
 
     private fun check(manual: Boolean) {
         if (_state.value.checking) return
         viewModelScope.launch {
             _state.update { it.copy(checking = true) }
 
-            val info = checker.fetchLatest()
+            val result = checker.fetchLatest()
+            val info = result.info
             prefs.edit().putLong(KEY_LAST_CHECK, System.currentTimeMillis()).apply()
 
             val newer = info != null && VersionCompare.isNewer(info.versionName, BuildConfig.VERSION_NAME)
             val skipped = prefs.getString(KEY_SKIPPED_VERSION, null)
 
+            // A manual check ignores "Later": if the user explicitly asks, they get an answer.
+            val shouldPrompt = newer && (manual || info?.versionName != skipped)
+
             _state.update {
                 it.copy(
                     checking = false,
-                    available = if (newer && info?.versionName != skipped) info else null
+                    available = if (shouldPrompt) info else null,
+                    manualReport = if (manual) buildReport(result) else it.manualReport
                 )
             }
+        }
+    }
 
-            if (manual) {
-                val message = when {
-                    info == null -> "Couldn't reach GitHub — check your connection"
-                    newer -> "PocketScan ${info.versionName} is available"
-                    else -> "You're on the latest version (${BuildConfig.VERSION_NAME})"
-                }
-                Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+    /**
+     * The text shown after a manual check. It names the installed and published versions and
+     * lists every endpoint that was tried, so "no popup on my phone" can be diagnosed without
+     * a cable: if both lines say HTTP -1, the phone cannot reach GitHub at all.
+     */
+    private fun buildReport(result: UpdateCheckResult): String {
+        val installed = BuildConfig.VERSION_NAME
+        val info = result.info
+        val headline = when {
+            info == null -> "Couldn't read the latest release from GitHub."
+            VersionCompare.isNewer(info.versionName, installed) ->
+                "Version ${info.versionName} is available — you have $installed."
+            else -> "You're up to date — $installed is the latest version."
+        }
+        return buildString {
+            appendLine(headline)
+            appendLine()
+            appendLine("Checked endpoints:")
+            result.attempts.forEach { appendLine("• $it") }
+            if (info == null) {
+                appendLine()
+                append("HTTP -1 means the request never completed: the network blocked or")
+                append(" timed out the connection. Wi-Fi and mobile data behave differently,")
+                append(" so trying the other one is worth a shot.")
             }
         }
+    }
+
+    /** Copies the manual-check report so it can be pasted into a bug report. */
+    fun copyReport() {
+        val report = _state.value.manualReport ?: return
+        val clipboard = context.getSystemService(android.content.ClipboardManager::class.java)
+        clipboard?.setPrimaryClip(
+            android.content.ClipData.newPlainText("PocketScan update check", report)
+        )
+        Toast.makeText(context, "Copied", Toast.LENGTH_SHORT).show()
+    }
+
+    fun dismissReport() {
+        _state.update { it.copy(manualReport = null) }
     }
 
     /** "Later" — remember this version so the dialog stays away until something newer ships. */

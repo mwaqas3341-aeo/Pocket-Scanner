@@ -169,6 +169,7 @@ Open the **Build** tab at the bottom and look at the **first** error line, not t
 | App installs but crashes on open | Runtime problem | Bottom panel → **Logcat** → filter by `pocketscan` → send me the red `FATAL EXCEPTION` block |
 | Gradle sync stuck at 0% for 15+ min | Slow network or a blocked download | Check internet; File → Invalidate Caches → Restart |
 | Emulator: "HAXM / hypervisor not installed" | Virtualisation off | BIOS → enable VT-x/SVM, or just use a real phone |
+| **No "update available" popup in the installed app** | The app either couldn't reach GitHub or you're already current | Open the app → **library ⋮ → Check for updates**. From v1.2.1 it always answers in a dialog: read the `api.github.com` and `github.com` lines. `HTTP -1` = that host was unreachable from your network (try mobile data instead of Wi‑Fi, or the reverse); `HTTP 200 → tag vX` = it worked and the version it found is listed. Tap **Copy** to paste the result to me. |
 
 ---
 

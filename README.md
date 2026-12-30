@@ -98,14 +98,20 @@ git tag v1.2.0 && git push origin v1.2.0
         ↓  "Update available — [Update now] [Later]"
 ```
 
+* The check tries **two independent endpoints** — `api.github.com/repos/.../releases/latest`
+  first, then the plain `github.com/.../releases/latest` page (which redirects to the tag).
+  On networks where the API host is blocked but github.com works, the update is still found.
+* **Check for updates always answers**, in a dialog with the endpoints it tried and their HTTP
+  codes, a **Copy** button for bug reports, and no more silent failures. A manual check also
+  ignores a previous "Later".
 * **Update now** → the APK is downloaded *inside the app* (`DownloadManager`, progress bar in
   the dialog) and handed straight to the Android installer, so the update installs in place and
   the scans are kept. If the device refuses (no installer, or "install unknown apps" not allowed)
   the app falls back to opening the release page in the browser — there is also an explicit
   **Open on GitHub** link in the dialog.
 * **Later** → that version is remembered; the dialog only returns for a *newer* release.
-* Manual check: **library ⋮ → Check for updates** (tells you "you're on the latest version"
-  if there is nothing new, or "couldn't reach GitHub" when offline).
+* Manual check: **library ⋮ → Check for updates** — always shows a result dialog (new version,
+  "you're up to date", or the exact endpoint/HTTP-code trail when GitHub is unreachable).
 * The prompt shows the release notes straight from the GitHub release body.
 
 Setup (signing key + 4 GitHub secrets) is a one-time, 5-minute job:
