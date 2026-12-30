@@ -3,11 +3,11 @@
 The flow you get out of the box:
 
 ```
-you: git tag v1.0.1 && git push origin v1.0.1
+you: git tag v1.2.0 && git push origin v1.2.0
         ↓
 GitHub Actions builds a SIGNED APK and publishes a Release
         ↓
-every installed app checks GitHub (max once per 6 h, and on demand)
+every installed app checks GitHub on launch and on resume (max once per 30 min)
         ↓
 user sees "Update available — [Update now] [Later]"
 ```
@@ -111,7 +111,19 @@ CI run number so it always increases.
 ## Step 3 — check that the update prompt works
 
 1. Install `PocketScan-1.0.0.apk` on a phone (allow "install unknown apps" when asked).
-2. Push a new tag, e.g. `git tag v1.0.1 && git push origin v1.0.1`, and wait for the Action to finish.
+2. Push a new tag, e.g. `git tag v1.2.0 && git push origin v1.2.0`, and wait for the Action to finish.
+
+   **Write the changelog in the commit message body of the tagged commit.** The release
+   workflow copies it into the release notes as "What's new", and the in-app
+   "Update available" dialog shows those notes verbatim — so write them for a user, not a
+   reviewer:
+
+   ```
+   git commit -m "Release v1.3.0" -m "- 8-handle crop editor with magnifier
+   - seven filter presets with live swatches
+   - in-app updater"
+   git tag v1.3.0 && git push origin main v1.3.0
+   ```
 3. Open the app → within a second you get **"Update available — PocketScan 1.0.1 is ready. You're on 1.0.0."**
 4. Tap **Update now** → browser downloads → install → your scans are still there.
 
