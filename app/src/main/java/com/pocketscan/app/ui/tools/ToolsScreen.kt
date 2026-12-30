@@ -72,6 +72,7 @@ fun ToolsScreen(
                 ToolRow(ToolId.SIGNATURE, ToolId.STAMP, onOpenTool)
                 ToolRow(ToolId.TEXT, ToolId.WATERMARK, onOpenTool)
                 ToolRow(ToolId.ERASE, ToolId.REMOVE_WATERMARK, onOpenTool)
+                ToolRow(ToolId.LOGO, null, onOpenTool)
             }
 
             Spacer(Modifier.height(18.dp))
@@ -108,7 +109,7 @@ private fun ToolGroup(
 @Composable
 private fun ToolRow(
     left: ToolId,
-    right: ToolId,
+    right: ToolId?,
     onOpenTool: (ToolId) -> Unit
 ) {
     Row(
@@ -116,7 +117,11 @@ private fun ToolRow(
         horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         ToolCard(left, onOpenTool, Modifier.weight(1f))
-        ToolCard(right, onOpenTool, Modifier.weight(1f))
+        if (right != null) {
+            ToolCard(right, onOpenTool, Modifier.weight(1f))
+        } else {
+            Spacer(Modifier.weight(1f))
+        }
     }
     Spacer(Modifier.height(12.dp))
 }

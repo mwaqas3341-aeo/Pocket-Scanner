@@ -764,6 +764,53 @@ class DocumentRepository(
         true
     }
 
+    /**
+     * Puts a saved logo into the same corner of every page of a scan.
+     *
+     * Each page is flattened the same way a stamp is ([StampRenderer]), so the logo scales with
+     * the page and never lands half off it. Cached OCR per page is dropped, because the picture
+     * changed — the text is recognised again when it is next needed.
+     */
+    suspend fun applyLogoToPages(
+        documentId: String,
+        stampPath: String,
+        placement: StampPlacement,
+        onProgress: (done: Int, total: Int) -> Unit = { _, _ -> }
+    ): Int = withContext(Dispatchers.Default) {
+        val logo = runCatching {
+            android.graphics.BitmapFactory.decodeFile(stampPath)
+        }.getOrNull() ?: return@withContext 0
+
+        val pages = dao.getPages(documentId)
+        if (pages.isEmpty()) return@withContext 0
+
+        val clamped = StampRenderer.clamp(placement)
+        var changed = 0
+
+        pages.forEachIndexed { index, page ->
+            onProgress(index + 1, pages.size)
+            val bitmap = imageStore.loadBitmap(page.displayPath, 0) ?: return@forEachIndexed
+            val flattened = StampRenderer.flatten(bitmap, logo, clamped)
+            val path = imageStore.saveProcessed(page.documentId, page.id, flattened)
+            dao.upsertPage(
+                page.copy(
+                    processedPath = path,
+                    ocrText = null,
+                    ocrWords = null,
+                    ocrSourcePath = null
+                )
+            )
+            changed++
+        }
+
+        logo.recycle()
+        if (changed > 0) {
+            refreshMeta(documentId)
+            refreshDocumentText(documentId)
+        }
+        changed
+    }
+
     suspend fun saveTextFile(documentId: String, text: String): File? =
         withContext(Dispatchers.IO) {
             val document = dao.getDocument(documentId) ?: return@withContext null

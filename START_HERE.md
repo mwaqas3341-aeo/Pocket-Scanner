@@ -230,6 +230,7 @@ The bottom of the screen has **Home · Tools · Profile**. Nothing is hidden beh
 | Tile | What it does |
 |---|---|
 | Signature / Stamp | Pick the page from a thumbnail grid, then place your saved mark |
+| **Logo** | Keep your logo once, then put it in **any corner of every page** of a scan. Add it from your gallery, choose whether to cut the background out, pick the corner and the size, watch the preview, then apply |
 | Add text | Pick the page, then **tap where the text goes**: choose from 14 fonts, 8 ink colours, size, bold, italic |
 | Erase | Brush over what should disappear — it is filled with the paper colour, not white paint |
 | Watermark | Tiled or single text, any colour, adjustable transparency |
@@ -252,6 +253,8 @@ The little pictures are built once and then cached, so the first visit to the Dr
 Signatures and stamps are backed up with your scans, so a new phone gets them back when you tap **Restore**.
 
 Undo and redo are in the top bar of the page editor (the curved arrows). The tick saves.
+
+**About logos and backgrounds:** when you add a logo, the switch **"Remove the background when adding"** is on by default — the paper, desk or wall behind it is cut away, leaving just the artwork. The original picture is kept on the phone, so the card under your logos always offers **Remove background again** if the first cut was not quite right. That works after you have already used the logo; the pages you already stamped keep the old version, so apply it again to update them. Logos are backed up to Drive with your signatures and stamps, so a new phone gets them back when you tap **Restore**.
 
 ---
 

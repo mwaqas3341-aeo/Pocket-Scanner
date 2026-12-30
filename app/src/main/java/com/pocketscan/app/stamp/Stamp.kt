@@ -2,10 +2,16 @@ package com.pocketscan.app.stamp
 
 import android.graphics.Bitmap
 
-/** Whether a saved mark is a rubber stamp or a handwritten signature (they clean up differently). */
+/**
+ * What a saved mark is. Each kind is cleaned up differently when its background is removed,
+ * and each one is offered in a different place in the app.
+ */
 enum class StampKind(val label: String) {
     STAMP("Stamp"),
-    SIGNATURE("Signature");
+    SIGNATURE("Signature"),
+
+    /** A company logo, dropped into a corner of every page. */
+    LOGO("Logo");
 
     companion object {
         fun fromName(name: String?): StampKind =
@@ -26,7 +32,12 @@ data class Stamp(
     val createdAt: Long,
     /** Size of the PNG, so the UI can lay it out without decoding it twice. */
     val width: Int = 0,
-    val height: Int = 0
+    val height: Int = 0,
+    /**
+     * The picture the mark was cut out of. Kept so **"Remove background" can be run again**
+     * on a better setting later — a logo photographed on a wooden desk is worth a second try.
+     */
+    val rawPath: String? = null
 ) {
     val aspectRatio: Float
         get() = if (width > 0 && height > 0) width.toFloat() / height else 1f

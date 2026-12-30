@@ -4,6 +4,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Backspace
 import androidx.compose.material.icons.filled.BorderColor
 import androidx.compose.material.icons.filled.BrandingWatermark
+import androidx.compose.material.icons.filled.Business
 import androidx.compose.material.icons.filled.CallMerge
 import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.PictureAsPdf
@@ -17,6 +18,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 enum class ToolId {
     SIGNATURE,
     STAMP,
+    LOGO,
     TEXT,
     ERASE,
     WATERMARK,
@@ -48,6 +50,12 @@ object ToolCatalogue {
             "Stamp",
             "Company stamp, seal or mark",
             Icons.Filled.Verified
+        ),
+        ToolInfo(
+            ToolId.LOGO,
+            "Logo",
+            "Your logo in a corner of every page",
+            Icons.Filled.Business
         ),
         ToolInfo(
             ToolId.TEXT,
@@ -103,6 +111,7 @@ object ToolCatalogue {
     val homeStrip: List<ToolInfo> = listOf(
         ToolId.SIGNATURE,
         ToolId.STAMP,
+        ToolId.LOGO,
         ToolId.TEXT,
         ToolId.ERASE,
         ToolId.WATERMARK,

@@ -43,6 +43,7 @@ import com.pocketscan.app.ui.library.LibraryScreen
 import com.pocketscan.app.ui.ocr.OcrScreen
 import com.pocketscan.app.ui.profile.ProfileScreen
 import com.pocketscan.app.ui.stamp.StampScreen
+import com.pocketscan.app.ui.tools.LogoScreen
 import com.pocketscan.app.ui.tools.MergeScreen
 import com.pocketscan.app.ui.tools.PagePickerScreen
 import com.pocketscan.app.ui.tools.PdfImportScreen
@@ -67,6 +68,7 @@ object Routes {
     const val STAMP = "stamp/{pageId}?docId={docId}"
     const val ANNOTATE = "annotate/{pageId}?tool={tool}&fat={fat}"
     const val PICK = "pick/{tool}"
+    const val LOGO = "logo"
     const val BACKUP = "backup"
 
     fun capture(documentId: String? = null, batch: Boolean = true): String {
@@ -171,6 +173,8 @@ fun PocketScanNavHost() {
             ToolId.TEXT, ToolId.ERASE,
             ToolId.WATERMARK, ToolId.REMOVE_WATERMARK -> navController.navigate(Routes.pick(tool))
 
+            ToolId.LOGO -> navController.navigate(Routes.LOGO)
+
             ToolId.MERGE -> navController.navigate(Routes.MERGE)
             ToolId.EXTRACT_PDF -> navController.navigate(Routes.PDF)
             ToolId.DRIVE -> navController.navigate(Routes.DRIVE_FILES)
@@ -231,6 +235,16 @@ fun PocketScanNavHost() {
                 MergeScreen(
                     onBack = { navController.popBackStack() },
                     onMerged = { documentId ->
+                        navController.popBackStack()
+                        navController.navigate(Routes.document(documentId))
+                    }
+                )
+            }
+
+            composable(Routes.LOGO) {
+                LogoScreen(
+                    onBack = { navController.popBackStack() },
+                    onApplied = { documentId, _ ->
                         navController.popBackStack()
                         navController.navigate(Routes.document(documentId))
                     }

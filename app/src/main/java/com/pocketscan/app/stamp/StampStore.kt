@@ -37,16 +37,29 @@ class StampStore(context: Context) {
                     path = path,
                     createdAt = json.optLong("createdAt"),
                     width = json.optInt("width"),
-                    height = json.optInt("height")
+                    height = json.optInt("height"),
+                    rawPath = json.optString("rawPath").takeIf { it.isNotBlank() }
                 )
             }
         }.getOrElse { emptyList() }
     }
 
-    /** Stores a *prepared* (transparent) bitmap and returns the saved mark. */
-    fun save(bitmap: Bitmap, name: String, kind: StampKind): Stamp? {
+    /**
+     * Stores a *prepared* (transparent) bitmap and returns the saved mark.
+     *
+     * [raw] is the untouched source, kept so the background can be removed again later.
+     */
+    fun save(bitmap: Bitmap, name: String, kind: StampKind, raw: Bitmap? = null): Stamp? {
         val id = UUID.randomUUID().toString()
         val file = File(dir, "$id.png")
+        val rawPath = raw?.let { source ->
+            val rawFile = File(dir, "${id}_raw.png")
+            runCatching {
+                FileOutputStream(rawFile).use { out ->
+                    source.compress(Bitmap.CompressFormat.PNG, 100, out)
+                }
+            }.getOrNull()?.let { rawFile.absolutePath }
+        }
         val written = runCatching {
             FileOutputStream(file).use { out ->
                 bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
@@ -61,7 +74,8 @@ class StampStore(context: Context) {
             path = file.absolutePath,
             createdAt = System.currentTimeMillis(),
             width = bitmap.width,
-            height = bitmap.height
+            height = bitmap.height,
+            rawPath = rawPath
         )
         writeIndex(list() + stamp)
         return stamp
@@ -116,6 +130,50 @@ class StampStore(context: Context) {
         return stamp
     }
 
+    /** True when the picture this mark was cut from is still on disk. */
+    fun hasRaw(stamp: Stamp): Boolean {
+        val path = stamp.rawPath ?: return false
+        return File(path).exists()
+    }
+
+    /**
+     * Runs background removal again on the stored source and replaces the mark's PNG.
+     *
+     * This is what makes "Remove background" available *after* the fact: the original photo is
+     * kept next to the cut-out, so a second attempt costs nothing.
+     */
+    fun reprepare(stamp: Stamp, kind: StampKind = stamp.kind): Stamp? {
+        val rawPath = stamp.rawPath ?: stamp.path
+        val source = runCatching { BitmapFactory.decodeFile(rawPath) }.getOrNull() ?: return null
+        val prepared = StampPreparer.prepare(source, kind)
+        source.recycle()
+        if (!StampPreparer.hasInk(prepared)) {
+            prepared.recycle()
+            return null
+        }
+
+        val file = File(dir, "${stamp.id}.png")
+        val written = runCatching {
+            FileOutputStream(file).use { out ->
+                prepared.compress(Bitmap.CompressFormat.PNG, 100, out)
+            }
+        }.isSuccess
+        if (!written) {
+            prepared.recycle()
+            return null
+        }
+
+        val updated = stamp.copy(
+            path = file.absolutePath,
+            width = prepared.width,
+            height = prepared.height,
+            rawPath = stamp.rawPath
+        )
+        prepared.recycle()
+        writeIndex(list().map { if (it.id == stamp.id) updated else it })
+        return updated
+    }
+
     fun load(stamp: Stamp): Bitmap? = runCatching {
         BitmapFactory.decodeFile(stamp.path)?.copy(Bitmap.Config.ARGB_8888, false)
     }.getOrNull()
@@ -132,6 +190,7 @@ class StampStore(context: Context) {
                     put("createdAt", stamp.createdAt)
                     put("width", stamp.width)
                     put("height", stamp.height)
+                    stamp.rawPath?.let { put("rawPath", it) }
                 }
             )
         }

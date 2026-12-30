@@ -40,6 +40,9 @@ object StampPreparer {
         val (low, high) = when (kind) {
             StampKind.STAMP -> 34 to 96
             StampKind.SIGNATURE -> 30 to 88
+            // A logo is usually flat artwork on a white sheet: a slightly tighter band than a
+            // rubber stamp keeps a pale background out while the artwork stays solid.
+            StampKind.LOGO -> 30 to 92
         }
 
         for (index in pixels.indices) {
@@ -61,9 +64,9 @@ object StampPreparer {
                     alpha = max(alpha, ramp(dark.toInt(), 18, 70))
                 }
 
-                StampKind.STAMP -> {
-                    // Rubber-stamp ink is a *colour*: keep saturated pixels even when they are
-                    // light (a faded red seal is closer to white than to a dark line).
+                StampKind.STAMP, StampKind.LOGO -> {
+                    // Stamp ink and logo artwork are *colour*: keep saturated pixels even when
+                    // they are light (a faded red seal is closer to white than to a dark line).
                     val saturation = max(r, max(g, b)) - minOf(r, minOf(g, b))
                     alpha = max(alpha, ramp(saturation, 26, 84))
                 }
