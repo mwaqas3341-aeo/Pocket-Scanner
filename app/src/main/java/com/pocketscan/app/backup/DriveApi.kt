@@ -1,5 +1,6 @@
 package com.pocketscan.app.backup
 
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -7,8 +8,19 @@ import java.io.FileOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
 
-/** One file in Drive's hidden app-data folder. */
+/** One file in the backup area. */
 data class DriveFile(val id: String, val name: String, val modifiedTime: Long, val size: Long)
+
+/**
+ * Where the backups live.
+ *
+ * [APPDATA] is the hidden per-app folder (`drive.appdata`): invisible in the user's Drive and
+ * unreadable by anyone else — the preferred place. [FOLDER] is a normal "PocketScan" folder in
+ * the user's own Drive (`drive.file`), used as a fallback when a Google account or a Workspace
+ * policy refuses the app-data folder. The fallback is visible to the user, which is stated in
+ * the backup screen the moment it happens.
+ */
+enum class DriveMode { APPDATA, FOLDER }
 
 /**
  * The handful of Drive calls PocketScan needs — list, upload, download, delete — all confined
@@ -20,6 +32,21 @@ data class DriveFile(val id: String, val name: String, val modifiedTime: Long, v
  */
 class DriveApi(private val tokenProvider: () -> String?) {
 
+    /** Tried first; [DriveBackupManager] falls back to [DriveMode.FOLDER] when it is refused. */
+    var mode: DriveMode = DriveMode.APPDATA
+        private set
+
+    @Volatile
+    private var folderId: String? = null
+
+    fun useFolderMode() {
+        mode = DriveMode.FOLDER
+    }
+
+    fun useAppDataMode() {
+        mode = DriveMode.APPDATA
+    }
+
     /**
      * The reason the last call failed, in words Google supplied ("HTTP 403 — Google Drive API
      * has not been used in project 123 before or it is disabled"). Kept because "Couldn't reach
@@ -30,11 +57,17 @@ class DriveApi(private val tokenProvider: () -> String?) {
         private set
 
     fun list(): List<DriveFile>? = runCatching {
-        val response = request(
-            url = "$BASE/files?spaces=appDataFolder&pageSize=1000" +
-                "&fields=files(id,name,modifiedTime,size)",
-            method = "GET"
-        ) ?: return@runCatching null
+        val query = when (mode) {
+            DriveMode.APPDATA ->
+                "$BASE/files?spaces=appDataFolder&pageSize=1000" +
+                    "&fields=files(id,name,modifiedTime,size)"
+            DriveMode.FOLDER -> {
+                val parent = folderId ?: ensureFolder() ?: return@runCatching null
+                "$BASE/files?pageSize=1000&fields=files(id,name,modifiedTime,size)" +
+                    "&q=" + java.net.URLEncoder.encode("'$parent' in parents and trashed=false", "UTF-8")
+            }
+        }
+        val response = request(url = query, method = "GET") ?: return@runCatching null
 
         lastError = null
         val files = JSONObject(response).optJSONArray("files") ?: return@runCatching emptyList()
@@ -51,9 +84,13 @@ class DriveApi(private val tokenProvider: () -> String?) {
 
     /** Creates a file in the app-data folder. */
     fun uploadNew(name: String, mimeType: String, file: File): DriveFile? = runCatching {
+        val parent = when (mode) {
+            DriveMode.APPDATA -> "appDataFolder"
+            DriveMode.FOLDER -> folderId ?: ensureFolder() ?: return@runCatching null
+        }
         val metadata = JSONObject().apply {
             put("name", name)
-            put("parents", org.json.JSONArray().put("appDataFolder"))
+            put("parents", JSONArray().put(parent))
         }.toString()
 
         val prefix = buildString {
@@ -118,6 +155,43 @@ class DriveApi(private val tokenProvider: () -> String?) {
     }.getOrElse { false }
 
     /**
+     * Finds (or creates) the visible "PocketScan" folder used by [DriveMode.FOLDER].
+     * Only files this app created are visible with `drive.file`, so the search is narrow.
+     */
+    fun ensureFolder(): String? {
+        folderId?.let { return it }
+        return runCatching {
+            val query = java.net.URLEncoder.encode(
+                "mimeType='application/vnd.google-apps.folder' and name='PocketScan' " +
+                    "and trashed=false",
+                "UTF-8"
+            )
+            val existing = request(
+                "$BASE/files?fields=files(id,name)&pageSize=10&q=$query",
+                "GET"
+            )?.let { JSONObject(it).optJSONArray("files") }
+            existing?.optJSONObject(0)?.optString("id")?.takeIf { it.isNotBlank() }?.let {
+                folderId = it
+                return@runCatching it
+            }
+
+            val metadata = JSONObject().apply {
+                put("name", "PocketScan")
+                put("mimeType", "application/vnd.google-apps.folder")
+            }.toString()
+            val created = request(
+                url = "$BASE/files?fields=id",
+                method = "POST",
+                contentType = "application/json",
+                body = metadata.toByteArray()
+            )
+            JSONObject(created ?: return@runCatching null).optString("id")
+                .takeIf { it.isNotBlank() }
+                ?.also { folderId = it }
+        }.getOrNull()
+    }
+
+    /**
      * A short, paste-able check of the whole chain: does the token carry the Drive app-data
      * scope, is the Drive API enabled for the project the client belongs to, and can the hidden
      * folder be listed. The backup screen shows this so a failure here doesn't need a cable or a
@@ -170,9 +244,15 @@ class DriveApi(private val tokenProvider: () -> String?) {
         lastError = null
         val files = list()
         if (files == null) {
-            report.appendLine("App folder listing: FAILED — ${lastError ?: "no response"}")
+            report.appendLine("Folder listing: FAILED — ${lastError ?: "no response"}")
         } else {
-            report.appendLine("App folder listing: OK — ${files.size} file(s)")
+            report.appendLine(
+                "Backup location: " + when (mode) {
+                    DriveMode.APPDATA -> "hidden app folder (drive.appdata)"
+                    DriveMode.FOLDER -> "visible \"PocketScan\" folder (drive.file)"
+                }
+            )
+            report.appendLine("Folder listing: OK — ${files.size} file(s)")
             files.take(5).forEach { report.appendLine("  • ${it.name}") }
         }
         return report.toString().trim()
@@ -221,10 +301,16 @@ class DriveApi(private val tokenProvider: () -> String?) {
     private fun request(
         url: String,
         method: String,
-        contentType: String? = null
+        contentType: String? = null,
+        body: ByteArray? = null
     ): String? = runCatching {
         val connection = open(url, method)
         contentType?.let { connection.setRequestProperty("Content-Type", it) }
+        if (body != null) {
+            connection.doOutput = true
+            connection.setFixedLengthStreamingMode(body.size)
+            connection.outputStream.use { it.write(body) }
+        }
         readResponse(connection)
     }.getOrNull()
 

@@ -46,14 +46,17 @@ class BackupViewModel(
         /** Set when Google needs the user to pick an account / grant access. */
         val consentRequest: IntentSender? = null,
         /** Multi-line "what exactly failed" report shown in a dialog. */
-        val diagnostic: String? = null
+        val diagnostic: String? = null,
+        /** Where backups are actually being written, so the promise matches reality. */
+        val location: String = ""
     )
 
     private val _state = MutableStateFlow(
         UiState(
             autoBackup = backup.autoBackup,
             lastBackupAt = backup.lastBackupAt,
-            connected = backup.signedIn
+            connected = backup.signedIn,
+            location = backup.locationLabel
         )
     )
     val state: StateFlow<UiState> = _state.asStateFlow()
@@ -129,6 +132,10 @@ class BackupViewModel(
             val result = withContext(Dispatchers.IO) {
                 backup.backup { progress -> _state.update { it.copy(status = progress) } }
             }
+            // A 403 usually means the cached token predates the fallback scope: drop it so the
+            // next Connect asks Google again instead of repeating the same refusal.
+            if (result.error?.contains("HTTP 403") == true) auth.invalidate()
+
             _state.update {
                 it.copy(
                     busy = false,
@@ -148,13 +155,16 @@ class BackupViewModel(
             val result = withContext(Dispatchers.IO) {
                 backup.restore { progress -> _state.update { it.copy(status = progress) } }
             }
+            if (result.error?.contains("HTTP 403") == true) auth.invalidate()
+
             _state.update {
                 it.copy(
                     busy = false,
                     status = null,
                     message = result.message,
                     connected = backup.signedIn,
-                    lastBackupAt = backup.lastBackupAt
+                    lastBackupAt = backup.lastBackupAt,
+                    location = backup.locationLabel
                 )
             }
         }

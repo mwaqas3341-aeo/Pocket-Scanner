@@ -39,7 +39,7 @@ class DriveAuth(private val context: Context) {
         token?.let { return Outcome.Token(it) }
         return runCatching {
             val request = AuthorizationRequest.builder()
-                .setRequestedScopes(listOf(Scope(SCOPE_APP_DATA)))
+                .setRequestedScopes(listOf(Scope(SCOPE_APP_DATA), Scope(SCOPE_DRIVE_FILE)))
                 .build()
             val result: AuthorizationResult =
                 Tasks.await(Identity.getAuthorizationClient(context).authorize(request))
@@ -65,6 +65,11 @@ class DriveAuth(private val context: Context) {
         token = null
     }
 
+    /** Drops the cached token so the next attempt asks Google for consent again. */
+    fun invalidate() {
+        token = null
+    }
+
     private fun AuthorizationResult.toOutcome(): Outcome {
         val pending = pendingIntent
         val granted = accessToken
@@ -79,7 +84,13 @@ class DriveAuth(private val context: Context) {
     }
 
     private companion object {
-        /** Only files PocketScan itself created, in Drive's hidden app-data folder. */
+        /** Hidden per-app folder — files PocketScan created, invisible in the Drive UI. */
         const val SCOPE_APP_DATA = "https://www.googleapis.com/auth/drive.appdata"
+
+        /**
+         * Fallback: files PocketScan created, in a normal "PocketScan" folder the user can see.
+         * Requested up front so the fallback never needs a second consent trip.
+         */
+        const val SCOPE_DRIVE_FILE = "https://www.googleapis.com/auth/drive.file"
     }
 }

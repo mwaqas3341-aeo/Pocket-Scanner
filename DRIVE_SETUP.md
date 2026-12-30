@@ -56,6 +56,17 @@ the first backup starts immediately.
 
 ---
 
+## "Diagnose connection"
+
+The backup screen has a **Diagnose connection** button. It runs the whole chain and prints a
+copyable report: which scopes the token actually carries, which Google account it belongs to,
+whether the Drive API answers, and whether the backup folder can be listed — each failure with
+Google's own HTTP code and message. That report is what to paste into a bug report.
+
+PocketScan **tries the hidden app folder first**. If an account (or a Workspace policy) refuses
+it, the app falls back to a normal "PocketScan" folder in your Drive and says so on the backup
+screen — a backup you can see beats no backup at all.
+
 ## What the app does with the permission
 
 - Scope is `drive.appdata`: PocketScan can only see files **it** created, inside Drive's hidden
@@ -79,3 +90,5 @@ the first backup starts immediately.
 | "Google sign-in is unavailable on this device" | Google Play services missing or out of date. |
 | Backup says "Couldn't reach Google Drive" | No network, or the Drive API is not enabled (Step 1). |
 | Sign-in closes with no message | Package name / SHA-1 mismatch — the APK on the phone must be the release build; a debug build needs its own client (see the note above). |
+| "Drive API: FAILED — HTTP 403 … has not been used in project N" | The Drive API is not enabled **in the project that owns the OAuth client**. Open the credentials page, note the project at the top, then enable the Drive API *in that same project*. The project number in the error and the first digits of the client id in the same report must match. |
+| Status card says *visible "PocketScan" folder* | The account refused the hidden app-data folder, so PocketScan fell back to a normal folder in your Drive (files appear in your Drive list). Everything else works the same. |

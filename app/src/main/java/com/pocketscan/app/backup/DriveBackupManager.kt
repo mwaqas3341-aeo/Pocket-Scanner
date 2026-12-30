@@ -61,6 +61,47 @@ class DriveBackupManager(
 
     private val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
+    /** "Hidden app folder" or the visible-folder fallback, for the screen to state plainly. */
+    val locationLabel: String
+        get() = when (currentMode) {
+            DriveMode.APPDATA -> "hidden app folder"
+            DriveMode.FOLDER -> "visible \"PocketScan\" folder"
+        }
+
+    private var currentMode: DriveMode
+        get() = if (prefs.getString(KEY_MODE, null) == "folder") DriveMode.FOLDER else DriveMode.APPDATA
+        set(value) = prefs.edit().putString(KEY_MODE, if (value == DriveMode.FOLDER) "folder" else "appdata").apply()
+
+    /**
+     * Lists the backup files, trying the hidden app folder first and the visible folder second.
+     *
+     * The fallback exists because some accounts (and some Workspace policies) refuse the
+     * app-data folder outright; without it those users would simply never have a backup. When
+     * the fallback is used, the fact is stored and shown in the backup screen.
+     */
+    private fun listFiles(): List<DriveFile>? {
+        api.useAppDataMode()
+        if (currentMode == DriveMode.FOLDER) api.useFolderMode()
+
+        val first = api.list()
+        if (first != null) {
+            currentMode = api.mode
+            return first
+        }
+
+        // Hidden folder refused (or unavailable on this account) — try the visible one.
+        if (api.mode == DriveMode.APPDATA) {
+            api.useFolderMode()
+            val second = api.list()
+            if (second != null) {
+                currentMode = DriveMode.FOLDER
+                return second
+            }
+        }
+        api.useAppDataMode()
+        return null
+    }
+
     var autoBackup: Boolean
         get() = prefs.getBoolean(KEY_AUTO, true)
         set(value) = prefs.edit().putBoolean(KEY_AUTO, value).apply()
@@ -88,7 +129,7 @@ class DriveBackupManager(
         if (local.isEmpty()) return BackupResult(0, 0, 0, 0)
 
         onProgress("Checking what is already in Drive…")
-        val remoteFiles = api.list() ?: return BackupResult(
+        val remoteFiles = listFiles() ?: return BackupResult(
             uploaded = 0,
             skipped = 0,
             failed = 0,
@@ -153,7 +194,7 @@ class DriveBackupManager(
 
     suspend fun restore(onProgress: (String) -> Unit = {}): RestoreResult {
         onProgress("Reading the backup index…")
-        val remoteFiles = api.list() ?: return RestoreResult(
+        val remoteFiles = listFiles() ?: return RestoreResult(
             restored = 0,
             skipped = 0,
             failed = 0,
@@ -328,6 +369,7 @@ class DriveBackupManager(
         const val KEY_AUTO = "auto_backup"
         const val KEY_LAST_BACKUP = "last_backup_at"
         const val KEY_SIGNED_IN = "signed_in"
+        const val KEY_MODE = "mode"
         const val INDEX_NAME = "pocketscan-index.json"
         const val ZIP_MIME = "application/zip"
         const val JSON_MIME = "application/json"

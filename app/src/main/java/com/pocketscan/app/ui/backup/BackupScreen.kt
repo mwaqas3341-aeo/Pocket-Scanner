@@ -161,7 +161,8 @@ fun BackupScreen(onBack: () -> Unit) {
                     connected = state.connected,
                     busy = state.busy,
                     status = state.status,
-                    lastBackupAt = state.lastBackupAt
+                    lastBackupAt = state.lastBackupAt,
+                    location = state.location
                 )
 
                 Card(
@@ -302,7 +303,8 @@ private fun StatusCard(
     connected: Boolean,
     busy: Boolean,
     status: String?,
-    lastBackupAt: Long
+    lastBackupAt: Long,
+    location: String
 ) {
     Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
         Row(
@@ -331,7 +333,7 @@ private fun StatusCard(
                         busy -> status ?: "Working…"
                         lastBackupAt > 0 -> "Last backup: ${formatDateTime(lastBackupAt)}"
                         else -> "No backup yet"
-                    },
+                    } + if (location.isNotBlank() && connected) " · $location" else "",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
