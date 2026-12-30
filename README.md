@@ -66,7 +66,7 @@ runs — see `tools/`.)*
 Measured against synthetic scenes with known true corners (`tools/detector_test.py`,
 mean corner error over the four corners; frame is 900 px wide):
 
-| Scene | v1.0.1 detector | v1.0.2 detector |
+| Scene | previous detector | current detector |
 |---|---|---|
 | Dark wood background | 1.4 px | 1.5 px |
 | **White page on light desk** | **115.9 px** (grabbed the text block) | **2.0 px** |
@@ -140,9 +140,13 @@ adb install app/build/outputs/apk/debug/app-debug.apk
 * AGP 8.6.1, Kotlin 2.0.21, Gradle 8.7
 * A physical device is strongly recommended — emulator cameras produce poor input for the edge detector and the stability detector.
 
-> **Status:** compiles cleanly on GitHub Actions (unit tests + APK build on every push),
-> and two signed releases are published. The remaining unknown is real-device behaviour —
-> camera, edge detection and OCR quality have not been exercised on physical hardware yet.
+> **Status:** compiles cleanly on GitHub Actions (unit tests + APK build on every push) and
+> **v1.2.0 is published** as a signed APK — the crop editor (8 handles + loupe), the seven
+> filter presets with live swatches, the brightness/contrast/detail equaliser and the in-app
+> updater are all in it. The remaining unknown is real-device behaviour — camera, edge
+> detection, OCR quality and the in-app installer have not been exercised on physical
+> hardware yet. Installing over an older release works because every build uses the same
+> signing key.
 
 ---
 
