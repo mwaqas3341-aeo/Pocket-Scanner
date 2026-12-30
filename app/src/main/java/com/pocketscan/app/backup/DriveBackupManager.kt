@@ -93,7 +93,7 @@ class DriveBackupManager(
             skipped = 0,
             failed = 0,
             total = local.size,
-            error = "Couldn't reach Google Drive — check your connection"
+            error = "Couldn't reach Google Drive — ${api.lastError ?: "check your connection"}"
         )
 
         val indexFile = remoteFiles.firstOrNull { it.name == INDEX_NAME }
@@ -148,13 +148,16 @@ class DriveBackupManager(
 
     // ------------------------------------------------------------------ restore
 
+    /** Runs the deep check from the backup screen. */
+    fun diagnose(): String = api.diagnose()
+
     suspend fun restore(onProgress: (String) -> Unit = {}): RestoreResult {
         onProgress("Reading the backup index…")
         val remoteFiles = api.list() ?: return RestoreResult(
             restored = 0,
             skipped = 0,
             failed = 0,
-            error = "Couldn't reach Google Drive — check your connection"
+            error = "Couldn't reach Google Drive — ${api.lastError ?: "check your connection"}"
         )
         val indexFile = remoteFiles.firstOrNull { it.name == INDEX_NAME }
             ?: return RestoreResult(0, 0, 0, error = "No PocketScan backup found in this account")

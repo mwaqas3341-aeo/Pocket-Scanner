@@ -20,6 +20,15 @@ data class DriveFile(val id: String, val name: String, val modifiedTime: Long, v
  */
 class DriveApi(private val tokenProvider: () -> String?) {
 
+    /**
+     * The reason the last call failed, in words Google supplied ("HTTP 403 — Google Drive API
+     * has not been used in project 123 before or it is disabled"). Kept because "Couldn't reach
+     * Google Drive" on its own is impossible to debug from a phone.
+     */
+    @Volatile
+    var lastError: String? = null
+        private set
+
     fun list(): List<DriveFile>? = runCatching {
         val response = request(
             url = "$BASE/files?spaces=appDataFolder&pageSize=1000" +
@@ -27,6 +36,7 @@ class DriveApi(private val tokenProvider: () -> String?) {
             method = "GET"
         ) ?: return@runCatching null
 
+        lastError = null
         val files = JSONObject(response).optJSONArray("files") ?: return@runCatching emptyList()
         (0 until files.length()).mapNotNull { index ->
             val json = files.optJSONObject(index) ?: return@mapNotNull null
@@ -107,6 +117,105 @@ class DriveApi(private val tokenProvider: () -> String?) {
         request("$BASE/files/$id", "DELETE") != null
     }.getOrElse { false }
 
+    /**
+     * A short, paste-able check of the whole chain: does the token carry the Drive app-data
+     * scope, is the Drive API enabled for the project the client belongs to, and can the hidden
+     * folder be listed. The backup screen shows this so a failure here doesn't need a cable or a
+     * Play Console build to explain itself.
+     */
+    fun diagnose(): String {
+        val token = tokenProvider()
+            ?: return "Not signed in to Google Drive yet."
+
+        val report = StringBuilder()
+
+        val tokenInfo = runCatching { plainGet("$TOKENINFO?access_token=$token") }.getOrNull()
+        if (tokenInfo == null) {
+            report.appendLine("Token check: failed (the access token was rejected)")
+        } else {
+            val json = runCatching { JSONObject(tokenInfo) }.getOrNull()
+            val scopes = json?.optString("scope").orEmpty()
+            val expires = json?.optString("expires_in").orEmpty()
+            report.appendLine("Token check: OK")
+            report.appendLine("  scopes: ${scopes.ifBlank { "(none reported)" }}")
+            report.appendLine("  expires in: ${expires.ifBlank { "?" }}s")
+            if (!scopes.contains("drive.appdata")) {
+                report.appendLine("  ⚠ drive.appdata is NOT in the granted scopes")
+            }
+            json?.optString("aud")?.takeIf { it.isNotBlank() }?.let {
+                report.appendLine("  client id (aud): $it")
+            }
+        }
+
+        report.appendLine()
+        lastError = null
+        val about = runCatching {
+            request("$BASE/about?fields=user(displayName,emailAddress)", "GET")
+        }.getOrNull()
+        if (about == null) {
+            report.appendLine("Drive API: FAILED — ${lastError ?: "no response"}")
+            report.appendLine()
+            report.appendLine(
+                "If that error names a project number, compare it with the first digits of the " +
+                    "client id above: when they differ, the OAuth client was created in a " +
+                    "different Google Cloud project than the one where the Drive API is enabled."
+            )
+        } else {
+            val email = runCatching {
+                JSONObject(about).optJSONObject("user")?.optString("emailAddress")
+            }.getOrNull()
+            report.appendLine("Drive API: OK (${email ?: "account not reported"})")
+        }
+
+        lastError = null
+        val files = list()
+        if (files == null) {
+            report.appendLine("App folder listing: FAILED — ${lastError ?: "no response"}")
+        } else {
+            report.appendLine("App folder listing: OK — ${files.size} file(s)")
+            files.take(5).forEach { report.appendLine("  • ${it.name}") }
+        }
+        return report.toString().trim()
+    }
+
+    private fun plainGet(url: String): String? {
+        val connection = (URL(url).openConnection() as HttpURLConnection).apply {
+            requestMethod = "GET"
+            connectTimeout = 20_000
+            readTimeout = 20_000
+        }
+        val code = connection.responseCode
+        val text = if (code in 200..299) {
+            connection.inputStream.use { String(it.readBytes(), Charsets.UTF_8) }
+        } else {
+            connection.errorStream?.use { String(it.readBytes(), Charsets.UTF_8) }
+        }
+        connection.disconnect()
+        return if (code in 200..299) text else null
+    }
+
+    /** "HTTP 403 — Google Drive API has not been used in project …" */
+    private fun describeError(code: Int, body: String?): String {
+        val googleMessage = body?.let {
+            runCatching {
+                JSONObject(it).optJSONObject("error")?.optString("message")
+            }.getOrNull()
+        }
+        val detail = when {
+            !googleMessage.isNullOrBlank() -> googleMessage
+            body.isNullOrBlank() -> "no details from Google"
+            else -> body.take(300)
+        }
+        val hint = when (code) {
+            401 -> " — the Google sign-in expired; tap Connect again"
+            403 -> " — the Drive API is probably not enabled for this project, or the " +
+                "drive.appdata scope was not granted"
+            404 -> " — the file is no longer in the app folder"
+            else -> ""
+        }
+        return "HTTP $code — $detail$hint"
+    }
+
     // ------------------------------------------------------------------ plumbing
 
     private fun request(
@@ -122,7 +231,10 @@ class DriveApi(private val tokenProvider: () -> String?) {
     private fun readResponse(connection: HttpURLConnection): String? {
         val code = connection.responseCode
         if (code !in 200..299) {
-            connection.errorStream?.close()
+            val body = runCatching {
+                connection.errorStream?.use { String(it.readBytes(), Charsets.UTF_8) }
+            }.getOrNull()
+            lastError = describeError(code, body)
             connection.disconnect()
             return null
         }
@@ -147,6 +259,7 @@ class DriveApi(private val tokenProvider: () -> String?) {
 
     private companion object {
         const val BASE = "https://www.googleapis.com/drive/v3"
+        const val TOKENINFO = "https://oauth2.googleapis.com/tokeninfo"
         const val UPLOAD = "https://www.googleapis.com/upload/drive/v3"
         const val BOUNDARY = "pocketscan-boundary"
     }

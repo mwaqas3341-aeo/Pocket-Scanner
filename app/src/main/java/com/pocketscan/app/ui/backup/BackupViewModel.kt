@@ -44,7 +44,9 @@ class BackupViewModel(
         val autoBackup: Boolean = true,
         val lastBackupAt: Long = 0L,
         /** Set when Google needs the user to pick an account / grant access. */
-        val consentRequest: IntentSender? = null
+        val consentRequest: IntentSender? = null,
+        /** Multi-line "what exactly failed" report shown in a dialog. */
+        val diagnostic: String? = null
     )
 
     private val _state = MutableStateFlow(
@@ -160,6 +162,20 @@ class BackupViewModel(
 
     fun clearMessage() {
         _state.update { it.copy(message = null) }
+    }
+
+    /** Runs the token / API / folder check and shows the report. */
+    fun diagnose() {
+        if (_state.value.busy) return
+        viewModelScope.launch {
+            _state.update { it.copy(busy = true, status = "Checking the connection…") }
+            val report = withContext(Dispatchers.IO) { backup.diagnose() }
+            _state.update { it.copy(busy = false, status = null, diagnostic = report) }
+        }
+    }
+
+    fun dismissDiagnostic() {
+        _state.update { it.copy(diagnostic = null) }
     }
 
     /**
