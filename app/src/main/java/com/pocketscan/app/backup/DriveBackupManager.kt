@@ -122,6 +122,77 @@ class DriveBackupManager(
         signedIn = true
     }
 
+    // ------------------------------------------------------- what is in Drive
+
+    /** One backup as it currently sits in Drive. */
+    data class RemoteBackup(
+        val documentId: String,
+        val name: String,
+        val updatedAt: Long,
+        val sizeBytes: Long
+    )
+
+    data class RemoteListResult(
+        val items: List<RemoteBackup>,
+        val error: String? = null
+    )
+
+    /**
+     * What is in the backup folder right now, matched back to the scan names on this phone.
+     *
+     * A scan that was deleted locally still shows up, under its id — that is exactly the case
+     * where the user wants to remove the leftover from Drive.
+     */
+    suspend fun listRemote(): RemoteListResult {
+        val files = listFiles() ?: return RemoteListResult(
+            emptyList(),
+            "Couldn't read the backup folder in Google Drive. Run Diagnose connection for the exact reason."
+        )
+
+        val indexFile = files.firstOrNull { it.name == INDEX_NAME }
+        val index = indexFile?.let { readIndex(it) } ?: RemoteIndex()
+        val localNames = repository.allDocuments().associate { it.id to it.name }
+
+        val items = index.documents.map { (documentId, entry) ->
+            val file = files.firstOrNull { it.id == entry.fileId }
+            RemoteBackup(
+                documentId = documentId,
+                name = localNames[documentId] ?: "Scan ${documentId.take(8)}",
+                updatedAt = entry.updatedAt,
+                sizeBytes = file?.size ?: entry.size
+            )
+        }.sortedByDescending { it.updatedAt }
+
+        return RemoteListResult(items)
+    }
+
+    /**
+     * Deletes one scan's backup from Drive — for the "I uploaded the wrong file" case.
+     *
+     * Both the zip and its entry in the index go, so the next backup uploads that scan again
+     * instead of leaving a stale row behind.
+     */
+    suspend fun deleteRemote(documentId: String): String {
+        val files = listFiles() ?: return "Couldn't read the backup folder in Google Drive."
+        val indexFile = files.firstOrNull { it.name == INDEX_NAME }
+        val index = indexFile?.let { readIndex(it) } ?: RemoteIndex()
+
+        val entry = index.documents[documentId]
+        val target = files.firstOrNull { it.id == entry?.fileId }
+            ?: files.firstOrNull { it.name == archiveName(documentId) }
+            ?: return "That scan is not in Drive any more."
+
+        if (!api.delete(target.id)) {
+            return "Google refused to delete the file. Run Diagnose connection to see why."
+        }
+
+        index.documents.remove(documentId)
+        if (indexFile != null && indexFile.id != target.id) {
+            writeIndex(index, indexFile.id)
+        }
+        return "Deleted \"${target.name}\" from Drive"
+    }
+
     // ------------------------------------------------------------------ backup
 
     suspend fun backup(onProgress: (String) -> Unit = {}): BackupResult {

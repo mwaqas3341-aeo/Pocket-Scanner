@@ -248,9 +248,126 @@ class DocumentRepository(
         dao.getAllDocuments()
     }
 
+    /** Every page, newest document first — the grid behind the Tools tab. */
+    fun recentPages(limit: Int = 200): Flow<List<PageMatch>> = dao.observeRecentPages(limit)
+
+    data class LibraryStats(
+        val documents: Int,
+        val pages: Int,
+        val storageBytes: Long
+    )
+
+    suspend fun stats(): LibraryStats = withContext(Dispatchers.IO) {
+        LibraryStats(
+            documents = dao.countDocuments(),
+            pages = dao.countPages(),
+            storageBytes = imageStore.storageBytes()
+        )
+    }
+
     suspend fun documentExists(documentId: String): Boolean = withContext(Dispatchers.IO) {
         dao.getDocument(documentId) != null
     }
+
+    /**
+     * Joins several scans into one new document, in the order given.
+     *
+     * The page files are **copied**, not moved: the sources stay readable (and untouched) until
+     * [deleteSources] removes them at the end, so a merge that runs out of storage half-way
+     * still leaves at least one intact document behind.
+     */
+    suspend fun mergeDocuments(
+        sourceIds: List<String>,
+        name: String?,
+        deleteSources: Boolean = false
+    ): Created? = withContext(Dispatchers.IO) {
+        if (sourceIds.size < 2) return@withContext null
+
+        val documentId = UUID.randomUUID().toString()
+        val now = System.currentTimeMillis()
+        dao.upsertDocument(
+            DocumentEntity(
+                id = documentId,
+                name = name?.takeIf { it.isNotBlank() } ?: "Merged · ${defaultName(now)}",
+                createdAt = now,
+                updatedAt = now
+            )
+        )
+
+        val newPageIds = ArrayList<String>()
+        var position = 0
+        for (sourceId in sourceIds) {
+            for (page in dao.getPages(sourceId)) {
+                val pageId = UUID.randomUUID().toString()
+                val dir = imageStore.documentDir(documentId)
+                val original = copyInto(File(page.originalPath), File(dir, "page_$pageId.jpg"))
+                    ?: continue
+                val processed = page.processedPath
+                    ?.let { copyInto(File(it), File(dir, "page_${pageId}_processed.jpg")) }
+
+                dao.upsertPage(
+                    PageEntity(
+                        id = pageId,
+                        documentId = documentId,
+                        position = position++,
+                        originalPath = original,
+                        processedPath = processed,
+                        quad = page.quad,
+                        filter = page.filter,
+                        // The files moved, so the OCR still describes the new path.
+                        ocrText = page.ocrText,
+                        ocrWords = page.ocrWords,
+                        ocrSourcePath = processed ?: original,
+                        brightness = page.brightness,
+                        contrast = page.contrast,
+                        detail = page.detail
+                    )
+                )
+                newPageIds.add(pageId)
+            }
+        }
+
+        if (newPageIds.isEmpty()) {
+            dao.deleteDocument(documentId)
+            imageStore.deleteDocument(documentId)
+            return@withContext null
+        }
+
+        refreshMeta(documentId)
+        refreshDocumentText(documentId)
+        if (deleteSources) sourceIds.forEach { id -> deleteDocument(id) }
+        Created(documentId, newPageIds)
+    }
+
+    private fun copyInto(source: File, target: File): String? = runCatching {
+        if (!source.exists()) return@runCatching null
+        target.parentFile?.mkdirs()
+        source.copyTo(target, overwrite = true)
+        target.absolutePath
+    }.getOrNull()
+
+    /**
+     * Stores a page that was drawn on (text, eraser, watermark) as its new processed image.
+     *
+     * Same contract as [applyStamp]: the untouched capture is kept, so re-cropping still works,
+     * and the cached OCR is dropped because the picture changed.
+     */
+    suspend fun replaceProcessed(pageId: String, bitmap: Bitmap): String? =
+        withContext(Dispatchers.Default) {
+            val page = dao.getPage(pageId) ?: return@withContext null
+            val path = imageStore.saveProcessed(page.documentId, page.id, bitmap)
+            dao.upsertPage(
+                page.copy(
+                    processedPath = path,
+                    ocrText = null,
+                    ocrWords = null,
+                    ocrSourcePath = null
+                )
+            )
+            refreshMeta(page.documentId)
+            refreshDocumentText(page.documentId)
+            path
+        }
 
     /**
      * Recreates one scan from a Drive backup.

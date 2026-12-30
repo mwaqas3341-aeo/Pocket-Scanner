@@ -27,6 +27,7 @@ import androidx.compose.material.icons.filled.BugReport
 import androidx.compose.material.icons.filled.CloudDone
 import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.CloudUpload
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -48,14 +49,18 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.pocketscan.app.backup.DriveBackupManager
 import com.pocketscan.app.ui.containerFactory
+import com.pocketscan.app.util.formatDate
 import com.pocketscan.app.util.formatDateTime
 
 /**
@@ -78,6 +83,12 @@ fun BackupScreen(onBack: () -> Unit) {
 
     val state by viewModel.state.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
+    var deleteTarget by remember { mutableStateOf<DriveBackupManager.RemoteBackup?>(null) }
+
+    // Load what is in Drive as soon as the screen opens, so the list is never a surprise tap away.
+    LaunchedEffect(state.connected) {
+        if (state.connected) viewModel.refreshRemote()
+    }
 
     val consentLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.StartIntentSenderForResult()
@@ -229,6 +240,16 @@ fun BackupScreen(onBack: () -> Unit) {
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
 
+                if (state.connected) {
+                    RemoteBackupsSection(
+                        items = state.remote,
+                        loading = state.loadingRemote,
+                        error = state.remoteError,
+                        onRefresh = { viewModel.refreshRemote() },
+                        onDelete = { item -> deleteTarget = item }
+                    )
+                }
+
                 TextButton(onClick = { viewModel.diagnose() }, enabled = !state.busy) {
                     Icon(Icons.Filled.BugReport, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(6.dp))
@@ -268,6 +289,115 @@ fun BackupScreen(onBack: () -> Unit) {
     state.diagnostic?.let { report ->
         DiagnosticDialog(text = report, onDismiss = { viewModel.dismissDiagnostic() })
     }
+
+    deleteTarget?.let { target ->
+        AlertDialog(
+            onDismissRequest = { deleteTarget = null },
+            title = { Text("Delete from Google Drive?") },
+            text = {
+                Text(
+                    "\"${target.name}\" will be removed from your Drive backup. The copy on this " +
+                        "phone is not touched. The next backup uploads it again, so use this only " +
+                        "if this scan should not be in Drive."
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    viewModel.deleteRemote(target.documentId)
+                    deleteTarget = null
+                }) { Text("Delete from Drive") }
+            },
+            dismissButton = {
+                TextButton(onClick = { deleteTarget = null }) { Text("Cancel") }
+            }
+        )
+    }
+}
+
+/**
+ * The list of backups that are in Drive right now, each with a delete button.
+ *
+ * The hidden app folder cannot be browsed in the Drive app, so this list is the only honest
+ * answer to "what exactly is up there?".
+ */
+@Composable
+private fun RemoteBackupsSection(
+    items: List<DriveBackupManager.RemoteBackup>,
+    loading: Boolean,
+    error: String?,
+    onRefresh: () -> Unit,
+    onDelete: (DriveBackupManager.RemoteBackup) -> Unit
+) {
+    Card(
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surface
+        )
+    ) {
+        Column(modifier = Modifier.padding(14.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = "In Drive (${items.size})",
+                    style = MaterialTheme.typography.titleSmall
+                )
+                Spacer(Modifier.width(6.dp))
+                if (loading) {
+                    CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp)
+                }
+                Spacer(Modifier.weight(1f))
+                TextButton(onClick = onRefresh, enabled = !loading) { Text("Refresh") }
+            }
+
+            when {
+                error != null -> Text(
+                    text = error,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error
+                )
+
+                items.isEmpty() && !loading -> Text(
+                    text = "No backups in Drive yet.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+
+                else -> items.forEach { item ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                text = item.name,
+                                style = MaterialTheme.typography.bodyMedium,
+                                maxLines = 1
+                            )
+                            Text(
+                                text = "${formatDate(item.updatedAt)} \u00b7 ${formatSize(item.sizeBytes)}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        IconButton(onClick = { onDelete(item) }) {
+                            Icon(
+                                Icons.Filled.Delete,
+                                contentDescription = "Delete from Drive",
+                                tint = MaterialTheme.colorScheme.error
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+private fun formatSize(bytes: Long): String = when {
+    bytes <= 0L -> "unknown size"
+    bytes < 1024 -> "$bytes B"
+    bytes < 1024 * 1024 -> "${bytes / 1024} KB"
+    else -> String.format(java.util.Locale.US, "%.1f MB", bytes / 1024.0 / 1024.0)
 }
 
 @Composable

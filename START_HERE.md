@@ -211,6 +211,39 @@ Open the **Build** tab at the bottom and look at the **first** error line, not t
 
 ---
 
+## The three tabs (v1.6.0 and later)
+
+The bottom of the screen has **Home · Tools · Profile**. Nothing is hidden behind a menu.
+
+**Home** is where you scan:
+
+1. Tap the big **Scan** card (or the round **Scan** button at the bottom right).
+2. A sheet asks what you want:
+   * **Camera · single page** — the camera takes **one** photo, then jumps straight to the crop screen with the page already bordered. Best for a receipt or one sheet.
+   * **Camera · batch** — the camera stays open. Shoot as many pages as you like; the strip at the bottom shows them, tap the × to drop one, then **Done**. You then crop them one by one, and the editor walks you through them automatically.
+   * **Gallery · one image** / **Gallery · several images** — same two choices for photos you already have.
+   * **PDF file** — pull pages out of a PDF.
+3. Under **Tools** on Home there is a strip of the tools you use most; the whole set is in the **Tools** tab.
+
+**Tools** — every tile works, there are no placeholders:
+
+| Tile | What it does |
+|---|---|
+| Signature / Stamp | Pick the page from a thumbnail grid, then place your saved mark |
+| Add text | Pick the page, then **tap where the text goes**: choose from 14 fonts, 8 ink colours, size, bold, italic |
+| Erase | Brush over what should disappear — it is filled with the paper colour, not white paint |
+| Watermark | Tiled or single text, any colour, adjustable transparency |
+| Remove watermark | The same brush with a bigger radius, for taking a mark off |
+| Merge files | Tick scans in the order you want them joined, name the result, keep or replace the originals |
+| Extract PDF pages | Pick a PDF, tick the pages, they become a new scan |
+| Google Drive | Backup, restore, and **delete a scan from Drive** if the wrong one went up |
+
+**Profile** shows which Google account the backups go to, when the last backup ran, how many scans and pages you have, the space they use, the automatic-backup switch and the version.
+
+Undo and redo are in the top bar of the page editor (the curved arrows). The tick saves.
+
+---
+
 ## How to ask me for help (so I can fix it in one shot)
 
 Paste **three things**:

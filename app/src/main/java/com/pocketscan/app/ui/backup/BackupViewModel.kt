@@ -48,7 +48,11 @@ class BackupViewModel(
         /** Multi-line "what exactly failed" report shown in a dialog. */
         val diagnostic: String? = null,
         /** Where backups are actually being written, so the promise matches reality. */
-        val location: String = ""
+        val location: String = "",
+        /** What is in the backup folder right now — the list with the delete buttons. */
+        val remote: List<DriveBackupManager.RemoteBackup> = emptyList(),
+        val loadingRemote: Boolean = false,
+        val remoteError: String? = null
     )
 
     private val _state = MutableStateFlow(
@@ -239,6 +243,54 @@ class BackupViewModel(
 
     fun dismissDiagnostic() {
         _state.update { it.copy(diagnostic = null) }
+    }
+
+    /** Reads the backup folder so the screen can list (and delete) what is in Drive. */
+    fun refreshRemote() {
+        if (_state.value.loadingRemote) return
+        viewModelScope.launch {
+            _state.update { it.copy(loadingRemote = true, remoteError = null) }
+            if (!ensureToken(promptOnConsent = false)) {
+                _state.update {
+                    it.copy(
+                        loadingRemote = false,
+                        remoteError = if (it.connected) null else "Connect Google Drive to see what is backed up"
+                    )
+                }
+                return@launch
+            }
+            val result = withContext(Dispatchers.IO) { backup.listRemote() }
+            _state.update {
+                it.copy(
+                    loadingRemote = false,
+                    remote = result.items,
+                    remoteError = result.error
+                )
+            }
+        }
+    }
+
+    /** Removes one scan from Drive — the fix for "the wrong file went up". */
+    fun deleteRemote(documentId: String) {
+        if (_state.value.busy) return
+        viewModelScope.launch {
+            _state.update { it.copy(busy = true, status = "Deleting from Drive\u2026") }
+            if (!ensureToken(promptOnConsent = true)) {
+                _state.update { it.copy(busy = false, status = null) }
+                return@launch
+            }
+            val message = withContext(Dispatchers.IO) { backup.deleteRemote(documentId) }
+            val result = withContext(Dispatchers.IO) { backup.listRemote() }
+            _state.update {
+                it.copy(
+                    busy = false,
+                    status = null,
+                    message = message,
+                    remote = result.items,
+                    remoteError = result.error
+                )
+            }
+        }
     }
 
     /**

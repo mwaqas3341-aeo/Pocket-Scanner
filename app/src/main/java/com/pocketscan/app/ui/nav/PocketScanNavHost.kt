@@ -20,36 +20,55 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.navigation.NavHostController
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
+import com.pocketscan.app.ui.annotate.AnnotateScreen
+import com.pocketscan.app.ui.annotate.AnnotateTool
+import com.pocketscan.app.ui.backup.BackupScreen
+import com.pocketscan.app.ui.backup.BackupViewModel
+import com.pocketscan.app.ui.capture.CaptureMode
 import com.pocketscan.app.ui.capture.CaptureScreen
+import com.pocketscan.app.ui.components.HomeTab
 import com.pocketscan.app.ui.containerFactory
 import com.pocketscan.app.ui.crop.CropFilterScreen
+import com.pocketscan.app.ui.currentContainer
 import com.pocketscan.app.ui.document.DocumentScreen
 import com.pocketscan.app.ui.library.LibraryScreen
 import com.pocketscan.app.ui.ocr.OcrScreen
-import com.pocketscan.app.ui.currentContainer
-import com.pocketscan.app.ui.backup.BackupScreen
-import com.pocketscan.app.ui.backup.BackupViewModel
+import com.pocketscan.app.ui.profile.ProfileScreen
 import com.pocketscan.app.ui.stamp.StampScreen
+import com.pocketscan.app.ui.tools.MergeScreen
+import com.pocketscan.app.ui.tools.PagePickerScreen
+import com.pocketscan.app.ui.tools.PdfImportScreen
+import com.pocketscan.app.ui.tools.ToolId
+import com.pocketscan.app.ui.tools.ToolsScreen
 import com.pocketscan.app.ui.update.UpdateAvailableDialog
 import com.pocketscan.app.ui.update.UpdateCheckDialog
 import com.pocketscan.app.update.UpdateViewModel
 
 object Routes {
-    const val LIBRARY = "library"
-    const val CAPTURE = "capture?docId={docId}"
+    const val HOME = "home"
+    const val TOOLS = "tools"
+    const val PROFILE = "profile"
+    const val MERGE = "merge"
+    const val PDF = "pdf"
+    const val CAPTURE = "capture?docId={docId}&mode={mode}"
     const val DOCUMENT = "document/{docId}"
     const val CROP = "crop/{pageId}?docId={docId}&chain={chain}"
     const val OCR = "ocr/{docId}"
     const val STAMP = "stamp/{pageId}?docId={docId}"
+    const val ANNOTATE = "annotate/{pageId}?tool={tool}&fat={fat}"
+    const val PICK = "pick/{tool}"
     const val BACKUP = "backup"
 
-    fun capture(documentId: String? = null): String =
-        if (documentId == null) "capture" else "capture?docId=$documentId"
+    fun capture(documentId: String? = null, batch: Boolean = true): String {
+        val mode = if (batch) CaptureMode.BATCH.id else CaptureMode.SINGLE.id
+        return if (documentId == null) "capture?mode=$mode" else "capture?docId=$documentId&mode=$mode"
+    }
 
     fun document(id: String): String = "document/$id"
 
@@ -60,6 +79,11 @@ object Routes {
 
     fun stamp(pageId: String, documentId: String): String =
         "stamp/$pageId?docId=$documentId"
+
+    fun annotate(pageId: String, tool: AnnotateTool, fat: Boolean): String =
+        "annotate/$pageId?tool=${tool.name}&fat=$fat"
+
+    fun pick(tool: ToolId): String = "pick/${tool.name}"
 }
 
 @Composable
@@ -105,7 +129,6 @@ fun PocketScanNavHost() {
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
     ) { granted ->
-        // Either way the download runs; the notification is only the visible part.
         updateViewModel.startUpdate()
         if (!granted) {
             Toast.makeText(
@@ -116,10 +139,6 @@ fun PocketScanNavHost() {
         }
     }
 
-    /**
-     * Returns true when a permission dialog was launched (the caller must not start the update
-     * yet — the launcher callback will).
-     */
     fun startUpdateAfterNotificationPermission(): Boolean {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return false
         val granted = ContextCompat.checkSelfPermission(
@@ -131,22 +150,138 @@ fun PocketScanNavHost() {
         return true
     }
 
-    Box(modifier = Modifier.fillMaxSize()) {
-        NavHost(navController = navController, startDestination = Routes.LIBRARY) {
+    fun selectTab(tab: HomeTab) {
+        val route = when (tab) {
+            HomeTab.HOME -> Routes.HOME
+            HomeTab.TOOLS -> Routes.TOOLS
+            HomeTab.PROFILE -> Routes.PROFILE
+        }
+        navigateToTab(navController, route)
+    }
 
-            composable(Routes.LIBRARY) {
+    /** Opens whatever a Tools tile (or the Home strip) points at. */
+    fun openTool(tool: ToolId) {
+        when (tool) {
+            ToolId.SIGNATURE, ToolId.STAMP,
+            ToolId.TEXT, ToolId.ERASE,
+            ToolId.WATERMARK, ToolId.REMOVE_WATERMARK -> navController.navigate(Routes.pick(tool))
+
+            ToolId.MERGE -> navController.navigate(Routes.MERGE)
+            ToolId.EXTRACT_PDF -> navController.navigate(Routes.PDF)
+            ToolId.DRIVE -> navController.navigate(Routes.BACKUP)
+            ToolId.UPDATE -> updateViewModel.checkNow()
+        }
+    }
+
+    Box(modifier = Modifier.fillMaxSize()) {
+        NavHost(navController = navController, startDestination = Routes.HOME) {
+
+            composable(Routes.HOME) {
                 LibraryScreen(
                     onOpenDocument = { documentId ->
                         navController.navigate(Routes.document(documentId))
                     },
-                    onNewScan = {
-                        navController.navigate(Routes.capture())
-                    },
+                    onNewScan = { batch -> navController.navigate(Routes.capture(batch = batch)) },
                     onEditPage = { pageId, documentId ->
                         navController.navigate(Routes.crop(pageId, documentId, chain = true))
                     },
                     onCheckForUpdates = { updateViewModel.checkNow() },
-                    onOpenBackup = { navController.navigate(Routes.BACKUP) }
+                    onOpenBackup = { navController.navigate(Routes.BACKUP) },
+                    onOpenTool = { tool -> openTool(tool) },
+                    onOpenTools = { selectTab(HomeTab.TOOLS) },
+                    onSelectTab = { tab -> selectTab(tab) },
+                    onImportPdf = { navController.navigate(Routes.PDF) }
+                )
+            }
+
+            composable(Routes.TOOLS) {
+                ToolsScreen(
+                    onOpenTool = { tool -> openTool(tool) },
+                    onSelectTab = { tab -> selectTab(tab) }
+                )
+            }
+
+            composable(Routes.PROFILE) {
+                ProfileScreen(
+                    onOpenBackup = { navController.navigate(Routes.BACKUP) },
+                    onCheckForUpdates = { updateViewModel.checkNow() },
+                    onSelectTab = { tab -> selectTab(tab) }
+                )
+            }
+
+            composable(Routes.MERGE) {
+                MergeScreen(
+                    onBack = { navController.popBackStack() },
+                    onMerged = { documentId ->
+                        navController.popBackStack()
+                        navController.navigate(Routes.document(documentId))
+                    }
+                )
+            }
+
+            composable(Routes.PDF) {
+                PdfImportScreen(
+                    onBack = { navController.popBackStack() },
+                    onImported = { documentId, firstPageId ->
+                        navController.popBackStack()
+                        navController.navigate(Routes.document(documentId))
+                        if (firstPageId != null) {
+                            navController.navigate(Routes.crop(firstPageId, documentId, chain = true))
+                        }
+                    }
+                )
+            }
+
+            composable(
+                route = Routes.PICK,
+                arguments = listOf(navArgument("tool") { type = NavType.StringType })
+            ) { entry ->
+                val toolName = entry.arguments?.getString("tool").orEmpty()
+                val tool = ToolId.entries.firstOrNull { it.name == toolName } ?: ToolId.TEXT
+                PagePickerScreen(
+                    title = titleFor(tool),
+                    subtitle = "Pick the page this applies to",
+                    onBack = { navController.popBackStack() },
+                    onPick = { pageId, documentId ->
+                        when (tool) {
+                            ToolId.SIGNATURE, ToolId.STAMP ->
+                                navController.navigate(Routes.stamp(pageId, documentId))
+
+                            else -> navController.navigate(
+                                Routes.annotate(
+                                    pageId = pageId,
+                                    tool = tool.annotateTool(),
+                                    fat = tool == ToolId.REMOVE_WATERMARK
+                                )
+                            )
+                        }
+                    }
+                )
+            }
+
+            composable(
+                route = Routes.ANNOTATE,
+                arguments = listOf(
+                    navArgument("pageId") { type = NavType.StringType },
+                    navArgument("tool") {
+                        type = NavType.StringType
+                        defaultValue = AnnotateTool.TEXT.name
+                    },
+                    navArgument("fat") {
+                        type = NavType.BoolType
+                        defaultValue = false
+                    }
+                )
+            ) { entry ->
+                val pageId = entry.arguments?.getString("pageId").orEmpty()
+                val toolName = entry.arguments?.getString("tool").orEmpty()
+                val tool = AnnotateTool.entries.firstOrNull { it.name == toolName } ?: AnnotateTool.TEXT
+                AnnotateScreen(
+                    pageId = pageId,
+                    initialTool = tool,
+                    fatBrush = entry.arguments?.getBoolean("fat") ?: false,
+                    onBack = { navController.popBackStack() },
+                    onSaved = { navController.popBackStack() }
                 )
             }
 
@@ -157,22 +292,26 @@ fun PocketScanNavHost() {
                         type = NavType.StringType
                         nullable = true
                         defaultValue = null
+                    },
+                    navArgument("mode") {
+                        type = NavType.StringType
+                        nullable = true
+                        defaultValue = CaptureMode.BATCH.id
                     }
                 )
             ) { entry ->
                 val existingDocumentId = entry.arguments?.getString("docId")
+                val mode = CaptureMode.fromId(entry.arguments?.getString("mode"))
                 CaptureScreen(
                     existingDocumentId = existingDocumentId,
+                    mode = mode,
                     onClose = { navController.popBackStack() },
                     onFinished = { documentId, firstPageId ->
                         navController.popBackStack()
                         if (existingDocumentId == null) {
-                            // Document underneath, editor on top: back from the editor
-                            // lands on the page grid, not on the camera.
                             navController.navigate(Routes.document(documentId))
                         }
                         if (firstPageId != null) {
-                            // Go camera → border adjustment directly.
                             navController.navigate(Routes.crop(firstPageId, documentId, chain = true))
                         }
                     }
@@ -186,7 +325,9 @@ fun PocketScanNavHost() {
                     onBack = { navController.popBackStack() },
                     onEditPage = { pageId -> navController.navigate(Routes.crop(pageId, documentId)) },
                     onExtractText = { navController.navigate(Routes.ocr(documentId)) },
-                    onAddFromCamera = { navController.navigate(Routes.capture(documentId)) },
+                    onAddFromCamera = {
+                        navController.navigate(Routes.capture(documentId, batch = true))
+                    },
                     onOpenStamp = { pageId ->
                         navController.navigate(Routes.stamp(pageId, documentId))
                     }
@@ -241,8 +382,6 @@ fun PocketScanNavHost() {
                     initialFilterId = null,
                     onDone = { nextPageId ->
                         if (nextPageId != null) {
-                            // Batch capture: walk through the remaining pages, replacing this
-                            // editor so "back" doesn't bounce between them.
                             navController.navigate(Routes.crop(nextPageId, documentId, chain = true)) {
                                 popUpTo(cropDestination) { inclusive = true }
                             }
@@ -294,4 +433,29 @@ fun PocketScanNavHost() {
             )
         }
     }
+}
+
+/** Bottom-bar navigation: always returns to the tabs rather than stacking them. */
+private fun navigateToTab(navController: NavHostController, route: String) {
+    navController.navigate(route) {
+        popUpTo(Routes.HOME) { inclusive = route == Routes.HOME }
+        launchSingleTop = true
+    }
+}
+
+private fun titleFor(tool: ToolId): String = when (tool) {
+    ToolId.SIGNATURE -> "Signature \u2014 which page?"
+    ToolId.STAMP -> "Stamp \u2014 which page?"
+    ToolId.TEXT -> "Add text \u2014 which page?"
+    ToolId.ERASE -> "Erase \u2014 which page?"
+    ToolId.WATERMARK -> "Watermark \u2014 which page?"
+    ToolId.REMOVE_WATERMARK -> "Remove watermark \u2014 which page?"
+    else -> "Which page?"
+}
+
+/** Which editor tab a tile opens. */
+private fun ToolId.annotateTool(): AnnotateTool = when (this) {
+    ToolId.ERASE, ToolId.REMOVE_WATERMARK -> AnnotateTool.ERASE
+    ToolId.WATERMARK -> AnnotateTool.WATERMARK
+    else -> AnnotateTool.TEXT
 }

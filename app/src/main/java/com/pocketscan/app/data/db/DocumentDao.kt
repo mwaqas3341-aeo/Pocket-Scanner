@@ -39,6 +39,27 @@ interface DocumentDao {
     @Query("SELECT * FROM documents WHERE id = :id")
     fun observeDocument(id: String): Flow<DocumentEntity?>
 
+    /**
+     * Every page of every document, newest document first — the grid behind the Tools tab,
+     * where the user picks the page a stamp / signature / annotation lands on.
+     */
+    @Query(
+        """
+        SELECT pages.*, documents.name AS documentName
+        FROM pages
+        INNER JOIN documents ON documents.id = pages.documentId
+        ORDER BY documents.updatedAt DESC, pages.position ASC
+        LIMIT :limit
+        """
+    )
+    fun observeRecentPages(limit: Int): Flow<List<PageMatch>>
+
+    @Query("SELECT COUNT(*) FROM documents")
+    suspend fun countDocuments(): Int
+
+    @Query("SELECT COUNT(*) FROM pages")
+    suspend fun countPages(): Int
+
     /** Every document — used by the Drive backup to compare against what is already uploaded. */
     @Query("SELECT * FROM documents ORDER BY updatedAt DESC")
     suspend fun getAllDocuments(): List<DocumentEntity>

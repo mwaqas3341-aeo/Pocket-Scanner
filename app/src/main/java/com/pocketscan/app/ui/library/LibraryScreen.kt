@@ -83,17 +83,25 @@ import com.pocketscan.app.scan.ShareQuality
 import com.pocketscan.app.ui.share.ShareQualityDialog
 import com.pocketscan.app.data.db.PageMatch
 import com.pocketscan.app.ui.components.FileImage
-import com.pocketscan.app.ui.components.ScanSourceSheet
+import com.pocketscan.app.ui.components.HomeTab
+import com.pocketscan.app.ui.components.NewScanSheet
+import com.pocketscan.app.ui.components.PocketScanBottomBar
 import com.pocketscan.app.ui.containerFactory
+import com.pocketscan.app.ui.home.HomeHeader
+import com.pocketscan.app.ui.tools.ToolId
 import com.pocketscan.app.util.formatDate
 
 @Composable
 fun LibraryScreen(
     onOpenDocument: (String) -> Unit,
-    onNewScan: () -> Unit,
+    onNewScan: (batch: Boolean) -> Unit,
     onEditPage: (pageId: String, documentId: String) -> Unit,
     onCheckForUpdates: () -> Unit = {},
-    onOpenBackup: () -> Unit = {}
+    onOpenBackup: () -> Unit = {},
+    onOpenTool: (ToolId) -> Unit = {},
+    onOpenTools: () -> Unit = {},
+    onSelectTab: (HomeTab) -> Unit = {},
+    onImportPdf: () -> Unit = {}
 ) {
     val viewModel: LibraryViewModel = viewModel(
         factory = containerFactory<LibraryViewModel> { container ->
@@ -125,6 +133,21 @@ fun LibraryScreen(
         viewModel.importImages(uris) { documentId, firstPageId ->
             // Straight into the crop editor for the first imported page.
             if (firstPageId != null) onEditPage(firstPageId, documentId) else onOpenDocument(documentId)
+        }
+    }
+
+    // Single-image import: same pipeline, one page instead of thirty.
+    val singleImageLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) {
+            viewModel.importImages(listOf(uri)) { documentId, firstPageId ->
+                if (firstPageId != null) {
+                    onEditPage(firstPageId, documentId)
+                } else {
+                    onOpenDocument(documentId)
+                }
+            }
         }
     }
 
@@ -243,6 +266,9 @@ fun LibraryScreen(
             }
         },
         bottomBar = {
+            if (selectedIds.isEmpty()) {
+                PocketScanBottomBar(current = HomeTab.HOME, onSelect = onSelectTab)
+            }
             if (selectedIds.isNotEmpty()) {
                 Surface(tonalElevation = 3.dp) {
                     Row(
@@ -316,22 +342,35 @@ fun LibraryScreen(
                 )
             }
 
-            if (documents.isEmpty() && !uiState.busy) {
-                EmptyLibrary(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(32.dp)
-                )
-            } else {
-                LazyColumn(
-                    contentPadding = PaddingValues(
-                        start = 16.dp,
-                        end = 16.dp,
-                        top = 8.dp,
-                        bottom = 96.dp
-                    ),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
+            LazyColumn(
+                contentPadding = PaddingValues(
+                    start = 16.dp,
+                    end = 16.dp,
+                    top = 8.dp,
+                    bottom = 24.dp
+                ),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                if (!searchActive) {
+                    item(key = "home-header") {
+                        HomeHeader(
+                            onScan = { showSourceSheet = true },
+                            onImport = { showSourceSheet = true },
+                            onOpenTools = onOpenTools,
+                            onOpenTool = onOpenTool
+                        )
+                    }
+                }
+
+                if (documents.isEmpty() && !uiState.busy && !searchActive) {
+                    item(key = "empty") {
+                        EmptyLibrary(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 40.dp)
+                        )
+                    }
+                }
                     if (pageMatches.isNotEmpty()) {
                         item(key = "matches-header") {
                             Text(
@@ -382,36 +421,58 @@ fun LibraryScreen(
                         )
                     }
                 }
-            }
-        }
 
-        if (uiState.busy && uiState.status != null) {
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Surface(
-                    shape = RoundedCornerShape(16.dp),
-                    tonalElevation = 6.dp
-                ) {
-                    Row(
-                        modifier = Modifier.padding(20.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                if (uiState.busy && uiState.status != null) {
+                    Box(
+                        modifier = Modifier.fillMaxSize(),
+                        contentAlignment = Alignment.Center
                     ) {
-                        CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
-                        Spacer(Modifier.width(14.dp))
-                        Text(uiState.status.orEmpty(), style = MaterialTheme.typography.bodyMedium)
+                        Surface(
+                            shape = RoundedCornerShape(16.dp),
+                            tonalElevation = 6.dp
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(20.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                CircularProgressIndicator(
+                                    Modifier.size(20.dp),
+                                    strokeWidth = 2.dp
+                                )
+                                Spacer(Modifier.width(14.dp))
+                                Text(
+                                    uiState.status.orEmpty(),
+                                    style = MaterialTheme.typography.bodyMedium
+                                )
+                            }
+                        }
                     }
                 }
-            }
         }
     }
 
     if (showSourceSheet) {
-        ScanSourceSheet(
+        NewScanSheet(
             onDismiss = { showSourceSheet = false },
-            onCamera = onNewScan,
-            onGallery = {
-                galleryLauncher.launch(
-                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                )
+            onCamera = { batch ->
+                showSourceSheet = false
+                onNewScan(batch)
+            },
+            onGallery = { multiple ->
+                showSourceSheet = false
+                if (multiple) {
+                    galleryLauncher.launch(
+                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                    )
+                } else {
+                    singleImageLauncher.launch(
+                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                    )
+                }
+            },
+            onPdf = {
+                showSourceSheet = false
+                onImportPdf()
             }
         )
     }

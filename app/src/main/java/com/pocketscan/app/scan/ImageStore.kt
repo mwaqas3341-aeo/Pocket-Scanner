@@ -127,6 +127,13 @@ class ImageStore(private val context: Context) {
 
     fun exportsDir(): File = File(context.filesDir, "exports").apply { if (!exists()) mkdirs() }
 
+    /** Bytes used by every stored page image — shown on the Profile tab. */
+    fun storageBytes(): Long = runCatching {
+        var total = 0L
+        root.walkTopDown().forEach { file -> if (file.isFile) total += file.length() }
+        total
+    }.getOrDefault(0L)
+
     /** Fresh, empty folder for a multi-file export (JPGs + text). */
     fun createExportFolder(name: String): File {
         val folder = File(exportsDir(), sanitize(name) + "_" + System.currentTimeMillis())

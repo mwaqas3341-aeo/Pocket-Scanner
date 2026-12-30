@@ -67,6 +67,7 @@ import java.io.File
 @Composable
 fun CaptureScreen(
     existingDocumentId: String?,
+    mode: CaptureMode = CaptureMode.BATCH,
     onClose: () -> Unit,
     onFinished: (documentId: String, firstPageId: String?) -> Unit
 ) {
@@ -119,6 +120,10 @@ fun CaptureScreen(
                 override fun onImageSaved(results: ImageCapture.OutputFileResults) {
                     capturing = false
                     viewModel.addCapture(file.absolutePath)
+                    if (mode == CaptureMode.SINGLE) {
+                        // Single page: shoot once, then go straight to crop — no second tap.
+                        viewModel.finish(onFinished)
+                    }
                 }
 
                 override fun onError(exception: ImageCaptureException) {
@@ -179,7 +184,11 @@ fun CaptureScreen(
                 shape = RoundedCornerShape(50)
             ) {
                 Text(
-                    text = if (captured.isEmpty()) "No pages yet" else "${captured.size} page(s)",
+                    text = when {
+                        mode == CaptureMode.SINGLE -> "Single page"
+                        captured.isEmpty() -> "Batch \u00b7 no pages yet"
+                        else -> "Batch \u00b7 ${captured.size} page(s)"
+                    },
                     color = Color.White,
                     style = MaterialTheme.typography.labelLarge,
                     modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)
@@ -236,7 +245,7 @@ fun CaptureScreen(
                 .navigationBarsPadding()
                 .padding(vertical = 14.dp)
         ) {
-            if (captured.isNotEmpty()) {
+            if (captured.isNotEmpty() && mode == CaptureMode.BATCH) {
                 LazyRow(
                     contentPadding = PaddingValues(horizontal = 16.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -293,7 +302,7 @@ fun CaptureScreen(
                     modifier = Modifier.width(96.dp),
                     contentAlignment = Alignment.Center
                 ) {
-                    if (captured.isNotEmpty()) {
+                    if (captured.isNotEmpty() && mode == CaptureMode.BATCH) {
                         Button(
                             onClick = { viewModel.finish(onFinished) },
                             enabled = !saving
