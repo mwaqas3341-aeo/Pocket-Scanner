@@ -34,7 +34,7 @@ automatically invalidates and refreshes its text instead of showing stale result
 | **Capture** | CameraX preview, high-quality JPEG capture, torch toggle, multi-shot session with thumbnail strip and per-shot delete |
 | **Batch / auto-shutter** | Hands-free mode: frame-stability detection on the luma plane fires the shutter when you hold steady over a page, then re-arms when you move to the next one |
 | **Import** | Android Photo Picker (no storage permission needed), multi-select up to 30 images, EXIF rotation honoured |
-| **Auto edge detection** | Sobel-gradient corner finder with convexity + area sanity checks, falls back to the full frame |
+| **Auto edge detection** | Sobel-gradient corner finder that scores every threshold's candidate by border brightness-step + area (so it locks onto the *paper*, not the text block), plus convexity and area sanity checks; falls back to the full frame |
 | **Crop / perspective correction** | 4-point homography (`Matrix.setPolyToPoly`) — turns a keystoned photo into a flat rectangle |
 | **Manual crop UI** | Draggable corner handles, dimmed outside area, rule-of-thirds guides |
 | **Filters** | Original, Auto (per-channel histogram stretch), Magic (auto + saturation), Grayscale, B&W (Otsu threshold with a soft transition band) |
@@ -48,6 +48,27 @@ automatically invalidates and refreshes its text instead of showing stale result
 | **Updates** | App checks GitHub Releases itself and offers **Update now / Later**; "Later" remembers that version |
 | **CI/CD** | GitHub Actions: every push builds + tests, every `v*` tag publishes a signed APK release |
 | **Storage** | App-private (`filesDir/documents/<docId>/`); the only network call is the update check |
+
+
+### Auto-crop accuracy
+
+Measured against synthetic scenes with known true corners (`tools/detector_test.py`,
+mean corner error over the four corners; frame is 900 px wide):
+
+| Scene | v1.0.1 detector | v1.0.2 detector |
+|---|---|---|
+| Dark wood background | 1.4 px | 1.5 px |
+| **White page on light desk** | **115.9 px** (grabbed the text block) | **2.0 px** |
+| **White page on white desk, tilted** | **92.4 px** | **1.5 px** |
+| Busy background + shadow | 1.6 px | 2.0 px |
+| Page fills the frame | 1.8 px | 1.5 px |
+| Heavy tilt / steep angle | 2.1 px | 2.1 px |
+
+A mean error under ~5 px is visually indistinguishable after perspective correction; 90–116 px is a
+wrong subject entirely. This is a hill-climbing benchmark, not a real-photo benchmark — physical
+shots under uneven lighting will be worse than these numbers, and the manual corner handles remain
+the reliable path when auto-detect misses.
+
 
 Not included: cloud sync API, handwriting/Urdu script, watermarks, folders.
 
