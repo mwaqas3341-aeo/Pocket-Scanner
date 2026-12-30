@@ -100,11 +100,9 @@ adb install app/build/outputs/apk/debug/app-debug.apk
 * AGP 8.6.1, Kotlin 2.0.21, Gradle 8.7
 * A physical device is strongly recommended — emulator cameras produce poor input for the edge detector and the stability detector.
 
-> **Honest status note:** the source has been written and statically reviewed, but it has
-> **not been compiled** by the assistant that generated it (the build sandbox has ~2 GB of
-> RAM and the Gradle build was OOM-killed). Expect a possible small fix on first open —
-> Compose/CameraX signature drift is the usual suspect. Everything in
-> `gradle/libs.versions.toml` is a known-good, mutually compatible set.
+> **Status:** compiles cleanly on GitHub Actions (unit tests + APK build on every push),
+> and two signed releases are published. The remaining unknown is real-device behaviour —
+> camera, edge detection and OCR quality have not been exercised on physical hardware yet.
 
 ---
 

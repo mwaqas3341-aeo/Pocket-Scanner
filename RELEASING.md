@@ -19,7 +19,13 @@ Everything below is set up once.
 
 ---
 
-## Step 1 (one time) — create the signing key
+## Step 1 — create the signing key ✅ *already done for this repo*
+
+> **Skip this section.** A release key was generated, the four secrets are already configured on
+> the repository, and v1.0.0 + v1.0.1 are signed with it (cert SHA-256 starts `27b10c28…`).
+> The key itself is in `keystore/release.jks` in your workspace with `keystore/CREDENTIALS.txt` —
+> **download and back both up.** The rest of this section is kept for reference, and for the day
+> you need to re-create the key on a new repo.
 
 An Android APK is signed. **Every future version must be signed with the same key**, otherwise
 phones refuse to update (error: "App not installed"). So this key is precious.

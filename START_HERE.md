@@ -100,6 +100,12 @@ Cameras, torch and auto-capture all work properly here.
 
 ---
 
+> **You may not even need Android Studio to try the app:** the signed APK is published at
+> **https://github.com/mwaqas3341-aeo/Pocket-Scanner/releases/latest** — download it on your
+> phone and install. Use Android Studio when you want to change the code.
+
+---
+
 ## Step 4 — Run it
 
 1. Pick your device in the dropdown at the top (left of the ▶ button).
@@ -159,7 +165,7 @@ Open the **Build** tab at the bottom and look at the **first** error line, not t
 | `Unsupported class file major version` / `requires Java 17` | Wrong JDK | Settings → Build Tools → Gradle → **Gradle JDK: 17 or 21** → Apply → Sync |
 | `Could not find com.android.tools.build:gradle:8.6.1` | No internet / proxy at first sync | Connect and **File → Sync Project with Gradle Files** |
 | `Failed to resolve: androidx.compose…` | Partial download | **File → Sync Project with Gradle Files**, or Build → Clean Project then Build → Rebuild |
-| `error: unresolved reference: …` in a `.kt` file | My code has a small API mismatch (I couldn't compile it — 2 GB sandbox) | **Send me the error line + the file name.** Most of these are one-line fixes. |
+| `error: unresolved reference: …` in a `.kt` file | A local edit broke something (CI is green, so the code as pushed does compile) | **Send me the error line + the file name.** Most of these are one-line fixes. |
 | App installs but crashes on open | Runtime problem | Bottom panel → **Logcat** → filter by `pocketscan` → send me the red `FATAL EXCEPTION` block |
 | Gradle sync stuck at 0% for 15+ min | Slow network or a blocked download | Check internet; File → Invalidate Caches → Restart |
 | Emulator: "HAXM / hypervisor not installed" | Virtualisation off | BIOS → enable VT-x/SVM, or just use a real phone |
