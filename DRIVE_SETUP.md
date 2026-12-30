@@ -67,6 +67,12 @@ PocketScan **tries the hidden app folder first**. If an account (or a Workspace 
 it, the app falls back to a normal "PocketScan" folder in your Drive and says so on the backup
 screen — a backup you can see beats no backup at all.
 
+> **Verified end to end** — v1.5.1, 30 Dec 2026: documents backed up from one phone, then
+> **Restore from Drive** pulled every one of them back with names, page order, crops and OCR text
+> intact. When the status card reads *hidden app folder*, the backups deliberately **do not
+> appear** in the Drive website or the Drive app — that is the privacy design, not a failed
+> backup. PocketScan is the only place they show up.
+
 ## What the app does with the permission
 
 - Scope is `drive.appdata`: PocketScan can only see files **it** created, inside Drive's hidden
