@@ -64,25 +64,53 @@ class BackupViewModel(
     /** True while an automatic run is in flight, so a manual tap can't double up. */
     private var autoRunning = false
 
+    init {
+        // The access token lives in memory; the "connected" flag is persisted. After a restart
+        // those disagree, so ask Google for a token quietly before the screen trusts the flag.
+        viewModelScope.launch { ensureToken(promptOnConsent = false) }
+    }
+
+    /**
+     * Guarantees a usable access token before anything touches Drive.
+     *
+     * Returns false when Google needs the user (consent) or the account refused — in both cases
+     * the reason is already in [UiState], and the caller must not continue.
+     */
+    private suspend fun ensureToken(promptOnConsent: Boolean): Boolean =
+        when (val outcome = withContext(Dispatchers.IO) { auth.authorize() }) {
+            is DriveAuth.Outcome.Token -> {
+                backup.markSignedIn()
+                _state.update { it.copy(connected = true) }
+                true
+            }
+
+            is DriveAuth.Outcome.NeedsConsent -> {
+                _state.update { current ->
+                    current.copy(
+                        connected = false,
+                        consentRequest = if (promptOnConsent) outcome.intentSender else null
+                    )
+                }
+                false
+            }
+
+            is DriveAuth.Outcome.Failed -> {
+                _state.update { it.copy(connected = false, message = outcome.message) }
+                false
+            }
+        }
+
     fun connect() {
         if (_state.value.busy) return
         viewModelScope.launch {
             _state.update { it.copy(busy = true, status = "Contacting Google…") }
-            when (val outcome = withContext(Dispatchers.IO) { auth.authorize() }) {
-                is DriveAuth.Outcome.Token -> {
-                    backup.markSignedIn()
-                    _state.update {
-                        it.copy(busy = false, status = null, connected = true, message = "Google Drive connected")
-                    }
-                }
-
-                is DriveAuth.Outcome.NeedsConsent -> _state.update {
-                    it.copy(busy = false, status = null, consentRequest = outcome.intentSender)
-                }
-
-                is DriveAuth.Outcome.Failed -> _state.update {
-                    it.copy(busy = false, status = null, message = outcome.message)
-                }
+            val ok = ensureToken(promptOnConsent = true)
+            _state.update {
+                it.copy(
+                    busy = false,
+                    status = null,
+                    message = if (ok) "Google Drive connected" else it.message
+                )
             }
         }
     }
@@ -128,20 +156,26 @@ class BackupViewModel(
     fun backupNow() {
         if (_state.value.busy) return
         viewModelScope.launch {
-            _state.update { it.copy(busy = true, status = "Preparing…") }
+            _state.update { it.copy(busy = true, status = "Signing in to Google…") }
+            if (!ensureToken(promptOnConsent = true)) {
+                _state.update { it.copy(busy = false, status = null) }
+                return@launch
+            }
+            _state.update { it.copy(status = "Preparing…") }
             val result = withContext(Dispatchers.IO) {
                 backup.backup { progress -> _state.update { it.copy(status = progress) } }
             }
             // A 403 usually means the cached token predates the fallback scope: drop it so the
             // next Connect asks Google again instead of repeating the same refusal.
-            if (result.error?.contains("HTTP 403") == true) auth.invalidate()
+            val needsReconsent = result.error?.contains("HTTP 403") == true
+            if (needsReconsent) auth.invalidate()
 
             _state.update {
                 it.copy(
                     busy = false,
                     status = null,
                     message = result.message,
-                    connected = backup.signedIn,
+                    connected = if (needsReconsent) false else backup.signedIn,
                     lastBackupAt = backup.lastBackupAt
                 )
             }
@@ -151,18 +185,24 @@ class BackupViewModel(
     fun restoreNow() {
         if (_state.value.busy) return
         viewModelScope.launch {
-            _state.update { it.copy(busy = true, status = "Looking in Drive…") }
+            _state.update { it.copy(busy = true, status = "Signing in to Google…") }
+            if (!ensureToken(promptOnConsent = true)) {
+                _state.update { it.copy(busy = false, status = null) }
+                return@launch
+            }
+            _state.update { it.copy(status = "Looking in Drive…") }
             val result = withContext(Dispatchers.IO) {
                 backup.restore { progress -> _state.update { it.copy(status = progress) } }
             }
-            if (result.error?.contains("HTTP 403") == true) auth.invalidate()
+            val needsReconsent = result.error?.contains("HTTP 403") == true
+            if (needsReconsent) auth.invalidate()
 
             _state.update {
                 it.copy(
                     busy = false,
                     status = null,
                     message = result.message,
-                    connected = backup.signedIn,
+                    connected = if (needsReconsent) false else backup.signedIn,
                     lastBackupAt = backup.lastBackupAt,
                     location = backup.locationLabel
                 )
@@ -178,7 +218,20 @@ class BackupViewModel(
     fun diagnose() {
         if (_state.value.busy) return
         viewModelScope.launch {
-            _state.update { it.copy(busy = true, status = "Checking the connection…") }
+            _state.update { it.copy(busy = true, status = "Signing in to Google…") }
+            if (!ensureToken(promptOnConsent = true)) {
+                // Say plainly why there is nothing to check, instead of pretending to diagnose.
+                _state.update {
+                    it.copy(
+                        busy = false,
+                        status = null,
+                        diagnostic = "Not signed in to Google Drive — \"Connect Google Drive\" was " +
+                            "not completed. Tap it and finish the Google screen, then run this check."
+                    )
+                }
+                return@launch
+            }
+            _state.update { it.copy(status = "Checking the connection…") }
             val report = withContext(Dispatchers.IO) { backup.diagnose() }
             _state.update { it.copy(busy = false, status = null, diagnostic = report) }
         }
