@@ -238,7 +238,11 @@ The bottom of the screen has **Home · Tools · Profile**. Nothing is hidden beh
 | Extract PDF pages | Pick a PDF, tick the pages, they become a new scan |
 | Google Drive | Backup, restore, and **delete a scan from Drive** if the wrong one went up |
 
-**Drive** is the new tab after Home: it lists **every file that has been uploaded**, newest first, with its name, date and size. Each row has a pencil (rename) and a bin (delete from Drive). Deleting there never touches the scan on your phone. If nothing is connected yet, the tab offers you the backup settings instead.
+**Drive** is the new tab after Home: it lists **every file that has been uploaded**, newest first, with a **small picture of its first page**, its name, date and size. Each row has a pencil (rename) and a bin (delete from Drive). Deleting there never touches the scan on your phone. If nothing is connected yet, the tab offers you the backup settings instead.
+
+**Tap a file to open it.** The pages download and appear full screen — swipe left and right through them. Nothing is decided blind: from that view you can **Rename**, **Restore** (put any scan this phone is missing back) or **Delete**, having seen what is inside. Close with the × at the top right.
+
+The little pictures are built once and then cached, so the first visit to the Drive tab may fill in for a few seconds while later visits are instant.
 
 **Profile** shows **which Gmail account** the backups go to (the address, exactly as Google reports it), when the last backup ran, how many scans and pages you have, the space they use, and two extras:
 

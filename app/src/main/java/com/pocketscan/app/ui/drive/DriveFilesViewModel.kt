@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import com.pocketscan.app.backup.DriveAuth
 import com.pocketscan.app.backup.DriveBackupManager
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -32,11 +33,18 @@ class DriveFilesViewModel(
         val items: List<DriveBackupManager.RemoteBackup> = emptyList(),
         val error: String? = null,
         val message: String? = null,
-        val busyId: String? = null
+        val busyId: String? = null,
+        /** documentId → small cached preview image on disk. */
+        val thumbnails: Map<String, String> = emptyMap(),
+        /** The file the user opened, with its pages decoded. */
+        val preview: DriveBackupManager.RemotePreview? = null,
+        val previewLoading: Boolean = false
     )
 
     private val _state = MutableStateFlow(UiState())
     val state: StateFlow<UiState> = _state.asStateFlow()
+
+    private var thumbnailJob: Job? = null
 
     fun load() {
         if (_state.value.loading) return
@@ -75,6 +83,65 @@ class DriveFilesViewModel(
                     location = backup.locationLabel,
                     items = result.items,
                     error = result.error
+                )
+            }
+            startThumbnails(result.items)
+        }
+    }
+
+    /**
+     * Builds one small preview per file, one at a time, in the background — the list appears
+     * immediately and the pictures fill in. Cached on disk, so the second visit is instant.
+     */
+    private fun startThumbnails(items: List<DriveBackupManager.RemoteBackup>) {
+        thumbnailJob?.cancel()
+        thumbnailJob = viewModelScope.launch {
+            for (item in items) {
+                if (_state.value.thumbnails.containsKey(item.documentId)) continue
+                val file = withContext(Dispatchers.IO) {
+                    runCatching { backup.thumbnailFor(item) }.getOrNull()
+                } ?: continue
+                _state.update {
+                    it.copy(thumbnails = it.thumbnails + (item.documentId to file.absolutePath))
+                }
+            }
+        }
+    }
+
+    /** Opens a backup for viewing — pages first, decisions afterwards. */
+    fun openPreview(documentId: String) {
+        if (_state.value.previewLoading) return
+        viewModelScope.launch {
+            _state.update { it.copy(previewLoading = true, message = null) }
+            val preview = withContext(Dispatchers.IO) {
+                runCatching { backup.openRemote(documentId) }.getOrNull()
+            }
+            _state.update {
+                it.copy(
+                    previewLoading = false,
+                    preview = preview,
+                    error = preview?.error ?: it.error
+                )
+            }
+        }
+    }
+
+    fun closePreview() = _state.update { it.copy(preview = null, previewLoading = false) }
+
+    /** Puts every scan this phone is missing back — the safe fix after opening the wrong file. */
+    fun restoreMissing() {
+        if (_state.value.busyId != null) return
+        viewModelScope.launch {
+            _state.update { it.copy(busyId = "restore", previewLoading = true) }
+            val result = withContext(Dispatchers.IO) { runCatching { backup.restore() }.getOrNull() }
+            val listed = withContext(Dispatchers.IO) { backup.listRemote() }
+            _state.update {
+                it.copy(
+                    busyId = null,
+                    previewLoading = false,
+                    message = result?.message ?: "Restore failed — check your connection",
+                    items = listed.items,
+                    error = listed.error
                 )
             }
         }

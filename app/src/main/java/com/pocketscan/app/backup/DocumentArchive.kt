@@ -52,6 +52,26 @@ object DocumentArchive {
     }.getOrNull()
 
     /** Unpacks every image entry into [directory]; returns the entry names that were written. */
+    /**
+     * Bytes of a single entry, without unpacking the whole archive.
+     *
+     * Used for thumbnails: a 40 MB backup should not be extracted just to show page one.
+     */
+    fun readEntry(zipFile: File, entryName: String): ByteArray? = runCatching {
+        ZipInputStream(zipFile.inputStream().buffered()).use { zip ->
+            var found: ByteArray? = null
+            while (true) {
+                val entry = zip.nextEntry ?: break
+                if (entry.name == entryName) {
+                    found = zip.readBytes()
+                    break
+                }
+                zip.closeEntry()
+            }
+            found
+        }
+    }.getOrNull()
+
     fun extract(zipFile: File, directory: File): List<String> = runCatching {
         directory.mkdirs()
         val written = ArrayList<String>()

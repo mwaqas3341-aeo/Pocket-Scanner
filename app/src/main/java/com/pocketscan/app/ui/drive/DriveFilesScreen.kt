@@ -2,7 +2,11 @@
 
 package com.pocketscan.app.ui.drive
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,7 +23,11 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Cloud
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
@@ -56,6 +64,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.pocketscan.app.backup.DriveBackupManager
 import com.pocketscan.app.ui.components.HomeTab
 import com.pocketscan.app.ui.components.PocketScanBottomBar
+import com.pocketscan.app.ui.components.FileImage
 import com.pocketscan.app.ui.containerFactory
 import com.pocketscan.app.util.formatDate
 
@@ -219,7 +228,9 @@ fun DriveFilesScreen(
                             Surface(
                                 shape = RoundedCornerShape(14.dp),
                                 tonalElevation = 1.dp,
-                                modifier = Modifier.fillMaxWidth()
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable { viewModel.openPreview(item.documentId) }
                             ) {
                                 Row(
                                     modifier = Modifier.padding(12.dp),
@@ -227,24 +238,30 @@ fun DriveFilesScreen(
                                 ) {
                                     Box(
                                         modifier = Modifier
-                                            .size(38.dp)
-                                            .background(
-                                                MaterialTheme.colorScheme.surfaceVariant,
-                                                CircleShape
-                                            ),
+                                            .size(56.dp)
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .background(MaterialTheme.colorScheme.surfaceVariant),
                                         contentAlignment = Alignment.Center
                                     ) {
+                                        val thumb = state.thumbnails[item.documentId]
                                         if (state.busyId == item.documentId) {
                                             CircularProgressIndicator(
                                                 Modifier.size(16.dp),
                                                 strokeWidth = 2.dp
+                                            )
+                                        } else if (thumb != null) {
+                                            // A picture of page one, so the file is recognisable
+                                            // without opening it.
+                                            FileImage(
+                                                path = thumb,
+                                                contentScale = ContentScale.Crop
                                             )
                                         } else {
                                             Icon(
                                                 Icons.Filled.Cloud,
                                                 contentDescription = null,
                                                 modifier = Modifier.size(18.dp),
-                                                tint = MaterialTheme.colorScheme.primary
+                                                tint = MaterialTheme.colorScheme.onSurfaceVariant
                                             )
                                         }
                                     }
@@ -297,6 +314,44 @@ fun DriveFilesScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .align(Alignment.TopCenter)
+                )
+            }
+
+            if (state.previewLoading && state.preview == null) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(MaterialTheme.colorScheme.scrim.copy(alpha = 0.5f)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Surface(shape = RoundedCornerShape(16.dp)) {
+                        Row(
+                            modifier = Modifier.padding(20.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                            Spacer(Modifier.width(12.dp))
+                            Text("Opening the file\u2026", style = MaterialTheme.typography.bodyMedium)
+                        }
+                    }
+                }
+            }
+
+            state.preview?.let { preview ->
+                DrivePreviewOverlay(
+                    preview = preview,
+                    onClose = { viewModel.closePreview() },
+                    onRename = {
+                        renameTarget = state.items.firstOrNull {
+                            it.documentId == preview.documentId
+                        }
+                    },
+                    onDelete = {
+                        deleteTarget = state.items.firstOrNull {
+                            it.documentId == preview.documentId
+                        }
+                    },
+                    onRestore = { viewModel.restoreMissing() }
                 )
             }
         }
@@ -356,6 +411,118 @@ fun DriveFilesScreen(
                 TextButton(onClick = { deleteTarget = null }) { Text("Cancel") }
             }
         )
+    }
+}
+
+/**
+ * One backup, open on screen: page after page, with the actions that only make sense once the
+ * file has actually been seen — rename, restore, delete.
+ */
+@Composable
+private fun DrivePreviewOverlay(
+    preview: DriveBackupManager.RemotePreview,
+    onClose: () -> Unit,
+    onRename: () -> Unit,
+    onDelete: () -> Unit,
+    onRestore: () -> Unit
+) {
+    val pagerState = rememberPagerState(pageCount = { preview.pages.size.coerceAtLeast(1) })
+
+    Surface(
+        color = MaterialTheme.colorScheme.surface,
+        modifier = Modifier.fillMaxSize()
+    ) {
+        Column(Modifier.fillMaxSize()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 16.dp, end = 6.dp, top = 10.dp, bottom = 6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        text = preview.name.ifBlank { "Backup" },
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = if (preview.pages.isEmpty()) {
+                            preview.error ?: "Nothing to show"
+                        } else {
+                            "Page ${pagerState.currentPage + 1} of ${preview.pages.size}"
+                        },
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                IconButton(onClick = onClose) {
+                    Icon(Icons.Filled.Close, contentDescription = "Close")
+                }
+            }
+
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f))
+            ) {
+                if (preview.pages.isEmpty()) {
+                    Text(
+                        text = preview.error ?: "This file has no pages",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier
+                            .align(Alignment.Center)
+                            .padding(24.dp)
+                    )
+                } else {
+                    HorizontalPager(
+                        state = pagerState,
+                        modifier = Modifier.fillMaxSize()
+                    ) { index ->
+                        val page = preview.pages.getOrNull(index) ?: return@HorizontalPager
+                        Image(
+                            bitmap = page.bitmap.asImageBitmap(),
+                            contentDescription = "Page ${index + 1}",
+                            contentScale = ContentScale.Fit,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(8.dp)
+                        )
+                    }
+                }
+            }
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(12.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                OutlinedButton(onClick = onRename, modifier = Modifier.weight(1f)) {
+                    Icon(Icons.Filled.Edit, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("Rename", maxLines = 1)
+                }
+                OutlinedButton(onClick = onRestore, modifier = Modifier.weight(1f)) {
+                    Icon(Icons.Filled.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("Restore", maxLines = 1)
+                }
+                OutlinedButton(onClick = onDelete, modifier = Modifier.weight(1f)) {
+                    Icon(
+                        Icons.Filled.Delete,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp),
+                        tint = MaterialTheme.colorScheme.error
+                    )
+                    Spacer(Modifier.width(4.dp))
+                    Text("Delete", maxLines = 1)
+                }
+            }
+        }
     }
 }
 

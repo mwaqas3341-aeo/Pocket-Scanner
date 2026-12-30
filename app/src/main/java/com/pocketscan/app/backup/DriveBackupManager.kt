@@ -1,6 +1,8 @@
 package com.pocketscan.app.backup
 
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import com.pocketscan.app.data.DocumentRepository
 import com.pocketscan.app.data.db.DocumentEntity
 import com.pocketscan.app.stamp.StampKind
@@ -245,6 +247,137 @@ class DriveBackupManager(
         writeIndex(index, indexFile.id)
         return "Renamed to \"$clean\""
     }
+
+    // ------------------------------------------------------- look before delete
+
+    /** One page of a backup, decoded for the on-screen preview. */
+    data class PreviewPage(val index: Int, val bitmap: Bitmap)
+
+    data class RemotePreview(
+        val documentId: String,
+        val name: String,
+        val pages: List<PreviewPage>,
+        val error: String? = null
+    )
+
+    /**
+     * Downloads one backup and decodes its pages, so a file can be **looked at before it is
+     * deleted**. Pages are sampled (not full size) — this is a preview, not a restore.
+     */
+    suspend fun openRemote(documentId: String, maxDimension: Int = 1500): RemotePreview {
+        val files = listFiles() ?: return RemotePreview(
+            documentId, "", emptyList(), "Couldn't reach Google Drive — check your connection"
+        )
+        val remote = files.firstOrNull { it.name == archiveName(documentId) }
+            ?: return RemotePreview(documentId, "", emptyList(), "That backup is not in Drive any more")
+
+        val work = File(cacheDir(), "view-$documentId").apply { mkdirs() }
+        val zip = File(work, "backup.zip")
+        try {
+            if (!api.download(remote.id, zip)) {
+                return RemotePreview(
+                    documentId, "", emptyList(),
+                    "The download failed — ${api.lastError ?: "check your connection"}"
+                )
+            }
+            val manifest = DocumentArchive.readManifest(zip)
+                ?.let { DocumentArchive.parseManifest(it) }
+                ?: return RemotePreview(
+                    documentId, "", emptyList(), "That backup's manifest could not be read"
+                )
+
+            DocumentArchive.extract(zip, work)
+
+            val pages = manifest.pages.sortedBy { it.position }.mapIndexedNotNull { index, page ->
+                val entry = page.processedEntry ?: page.originalEntry
+                val file = File(work, entry)
+                if (!file.exists()) return@mapIndexedNotNull null
+                val bitmap = decodeSampled(file, maxDimension) ?: return@mapIndexedNotNull null
+                PreviewPage(index, bitmap)
+            }
+
+            if (pages.isEmpty()) {
+                return RemotePreview(documentId, manifest.name, emptyList(), "This backup has no readable pages")
+            }
+            return RemotePreview(documentId, manifest.name, pages)
+        } finally {
+            work.deleteRecursively()
+        }
+    }
+
+    /**
+     * A small picture of a backup, cached on disk under its `updatedAt` so a second visit to
+     * the Drive tab costs nothing.
+     */
+    suspend fun thumbnailFor(backup: RemoteBackup, maxSize: Int = 320): File? {
+        val dir = File(context.cacheDir, "drive-thumbs").apply { mkdirs() }
+        val cached = File(dir, "${backup.documentId}-${backup.updatedAt}.jpg")
+        if (cached.exists() && cached.length() > 0) return cached
+
+        val files = listFiles() ?: return null
+        val remote = files.firstOrNull { it.name == archiveName(backup.documentId) } ?: return null
+
+        val work = File(cacheDir(), "thumb-${backup.documentId}").apply { mkdirs() }
+        val zip = File(work, "backup.zip")
+        try {
+            if (!api.download(remote.id, zip)) return null
+            val manifest = DocumentArchive.readManifest(zip)
+                ?.let { DocumentArchive.parseManifest(it) } ?: return null
+            val first = manifest.pages.minByOrNull { it.position } ?: return null
+            val entry = first.processedEntry ?: first.originalEntry
+
+            val bytes = DocumentArchive.readEntry(zip, entry) ?: return null
+            val decoded = runCatching { BitmapFactory.decodeByteArray(bytes, 0, bytes.size) }
+                .getOrNull() ?: return null
+
+            val largest = maxOf(decoded.width, decoded.height)
+            val scaled = if (largest > maxSize) {
+                val ratio = maxSize.toFloat() / largest
+                Bitmap.createScaledBitmap(
+                    decoded,
+                    (decoded.width * ratio).toInt().coerceAtLeast(1),
+                    (decoded.height * ratio).toInt().coerceAtLeast(1),
+                    true
+                )
+            } else {
+                decoded
+            }
+
+            runCatching {
+                java.io.FileOutputStream(cached).use { out ->
+                    scaled.compress(Bitmap.CompressFormat.JPEG, 80, out)
+                }
+            }.getOrNull() ?: return null
+
+            if (scaled !== decoded) scaled.recycle()
+            decoded.recycle()
+
+            // Old thumbnails for the same scan (from an earlier version of it) are dead weight.
+            dir.listFiles()?.forEach { file ->
+                if (file.name.startsWith("${backup.documentId}-") && file.name != cached.name) {
+                    runCatching { file.delete() }
+                }
+            }
+            return cached
+        } finally {
+            work.deleteRecursively()
+        }
+    }
+
+    private fun decodeSampled(file: File, maxDimension: Int): Bitmap? = runCatching {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(file.absolutePath, bounds)
+        var sample = 1
+        var largest = maxOf(bounds.outWidth, bounds.outHeight)
+        while (largest / 2 >= maxDimension && sample < 8) {
+            largest /= 2
+            sample *= 2
+        }
+        BitmapFactory.decodeFile(
+            file.absolutePath,
+            BitmapFactory.Options().apply { inSampleSize = sample }
+        )
+    }.getOrNull()
 
     // ------------------------------------------------------------------ backup
 
