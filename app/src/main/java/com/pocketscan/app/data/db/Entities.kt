@@ -1,0 +1,67 @@
+package com.pocketscan.app.data.db
+
+import androidx.room.Embedded
+import androidx.room.Entity
+import androidx.room.ForeignKey
+import androidx.room.Index
+import androidx.room.PrimaryKey
+
+@Entity(tableName = "documents")
+data class DocumentEntity(
+    @PrimaryKey val id: String,
+    val name: String,
+    val createdAt: Long,
+    val updatedAt: Long,
+    val pageCount: Int = 0,
+    /** Absolute path to a small preview jpg used in the library list. */
+    val thumbnailPath: String? = null,
+    /** Concatenated OCR text of every page — powers library search. */
+    val ocrText: String? = null
+)
+
+@Entity(
+    tableName = "pages",
+    foreignKeys = [
+        ForeignKey(
+            entity = DocumentEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["documentId"],
+            onDelete = ForeignKey.CASCADE
+        )
+    ],
+    indices = [Index("documentId")]
+)
+data class PageEntity(
+    @PrimaryKey val id: String,
+    val documentId: String,
+    val position: Int,
+    /** Path of the untouched capture. */
+    val originalPath: String,
+    /** Path of the cropped/filtered version, null until the user edits the page. */
+    val processedPath: String? = null,
+    /** Encoded NormQuad, null means "full frame". */
+    val quad: String? = null,
+    val filter: String = "original",
+    /** Recognised text of this single page — this is what makes each JPG searchable. */
+    val ocrText: String? = null,
+    /** Encoded [com.pocketscan.app.ocr.OcrWordCodec] word boxes for the PDF text layer. */
+    val ocrWords: String? = null,
+    /** Which image file the OCR was run against; used to invalidate the cache. */
+    val ocrSourcePath: String? = null
+) {
+    /** What should be shown / exported for this page. */
+    val displayPath: String get() = processedPath ?: originalPath
+
+    /** True when cached OCR matches the current image. */
+    val hasFreshOcr: Boolean
+        get() = ocrText != null && ocrSourcePath == displayPath
+}
+
+/**
+ * A page hit returned by full-text search, joined with its document name so the
+ * library can show "found this word on page 3 of Invoice".
+ */
+data class PageMatch(
+    @Embedded val page: PageEntity,
+    val documentName: String
+)

@@ -1,0 +1,421 @@
+package com.pocketscan.app.data
+
+import android.graphics.Bitmap
+import com.pocketscan.app.data.db.DocumentDao
+import com.pocketscan.app.data.db.DocumentEntity
+import com.pocketscan.app.data.db.PageEntity
+import com.pocketscan.app.data.db.PageMatch
+import com.pocketscan.app.ocr.OcrEngine
+import com.pocketscan.app.ocr.OcrResult
+import com.pocketscan.app.ocr.OcrWordCodec
+import com.pocketscan.app.scan.DocumentProcessor
+import com.pocketscan.app.scan.ImageStore
+import com.pocketscan.app.scan.NormQuad
+import com.pocketscan.app.scan.PdfExporter
+import com.pocketscan.app.scan.PdfPage
+import com.pocketscan.app.scan.ScanFilter
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.UUID
+
+/** Progress callback payload for long OCR/export jobs. */
+data class OcrProgress(
+    val current: Int,
+    val total: Int,
+    val label: String = ""
+)
+
+/** Result of exporting every page as a searchable JPG. */
+data class ImageExport(
+    val images: List<File>,
+    val textFile: File?,
+    val folder: File
+)
+
+/**
+ * Single source of truth for documents + pages.
+ * All heavy bitmap work happens on Dispatchers.IO / Default.
+ */
+class DocumentRepository(
+    private val dao: DocumentDao,
+    private val imageStore: ImageStore,
+    private val processor: DocumentProcessor,
+    private val pdfExporter: PdfExporter
+) {
+
+    fun documents(query: String): Flow<List<DocumentEntity>> = dao.observeDocuments(query)
+
+    /** Page-level search hits: every JPG is individually searchable. */
+    fun pageMatches(query: String): Flow<List<PageMatch>> = dao.observePageMatches(query)
+
+    fun document(id: String): Flow<DocumentEntity?> = dao.observeDocument(id)
+
+    fun pages(documentId: String): Flow<List<PageEntity>> = dao.observePages(documentId)
+
+    suspend fun getDocument(id: String): DocumentEntity? = dao.getDocument(id)
+
+    suspend fun getPage(id: String): PageEntity? = dao.getPage(id)
+
+    // ------------------------------------------------------------------ create
+
+    suspend fun createDocument(name: String?, bitmaps: List<Bitmap>): String =
+        withContext(Dispatchers.IO) {
+            val documentId = UUID.randomUUID().toString()
+            val now = System.currentTimeMillis()
+            dao.upsertDocument(
+                DocumentEntity(
+                    id = documentId,
+                    name = name?.takeIf { it.isNotBlank() } ?: defaultName(now),
+                    createdAt = now,
+                    updatedAt = now
+                )
+            )
+            bitmaps.forEachIndexed { index, bitmap -> insertPage(documentId, index, bitmap) }
+            refreshMeta(documentId)
+            documentId
+        }
+
+    suspend fun addPages(documentId: String, bitmaps: List<Bitmap>) =
+        withContext(Dispatchers.IO) {
+            var position = (dao.getPages(documentId).maxOfOrNull { it.position } ?: -1) + 1
+            bitmaps.forEach { bitmap -> insertPage(documentId, position++, it) }
+            refreshMeta(documentId)
+        }
+
+    private suspend fun insertPage(documentId: String, position: Int, bitmap: Bitmap) {
+        val pageId = UUID.randomUUID().toString()
+        val path = imageStore.saveOriginal(documentId, pageId, bitmap)
+        dao.upsertPage(
+            PageEntity(
+                id = pageId,
+                documentId = documentId,
+                position = position,
+                originalPath = path,
+                filter = ScanFilter.ORIGINAL.id
+            )
+        )
+    }
+
+    // ------------------------------------------------------------------- edits
+
+    /**
+     * Applies rotation + perspective correction + filter to a page and stores the result.
+     * Passing [NormQuad.FULL] with [ScanFilter.ORIGINAL] resets the page to the raw capture.
+     */
+    suspend fun applyEdit(
+        pageId: String,
+        quad: NormQuad,
+        filter: ScanFilter,
+        rotationDegrees: Int = 0
+    ) = withContext(Dispatchers.Default) {
+        val page = dao.getPage(pageId) ?: return@withContext
+        val original = imageStore.loadBitmap(page.originalPath) ?: return@withContext
+
+        val rotated = processor.rotate(original, rotationDegrees)
+        val shouldReset = quad.isFull() && filter == ScanFilter.ORIGINAL && rotationDegrees % 360 == 0
+
+        if (shouldReset) {
+            imageStore.deleteFile(page.processedPath)
+            dao.updatePage(
+                page.copy(
+                    processedPath = null,
+                    quad = null,
+                    filter = ScanFilter.ORIGINAL.id,
+                    // The image changed, so any cached OCR is stale.
+                    ocrText = null,
+                    ocrWords = null,
+                    ocrSourcePath = null
+                )
+            )
+            refreshMeta(page.documentId)
+            refreshDocumentText(page.documentId)
+            return@withContext
+        }
+
+        // Rotate the stored original too, so future edits start from a corrected base.
+        val rotatedOriginalPath =
+            if (rotationDegrees % 360 != 0) {
+                imageStore.saveOriginal(page.documentId, page.id, rotated)
+            } else {
+                page.originalPath
+            }
+
+        val processed = processor.process(rotated, quad, filter)
+        val processedPath = imageStore.saveProcessed(page.documentId, page.id, processed)
+
+        dao.updatePage(
+            page.copy(
+                originalPath = rotatedOriginalPath,
+                processedPath = processedPath,
+                quad = quad.encode(),
+                filter = filter.id,
+                ocrText = null,
+                ocrWords = null,
+                ocrSourcePath = null
+            )
+        )
+        refreshMeta(page.documentId)
+        refreshDocumentText(page.documentId)
+    }
+
+    suspend fun renameDocument(id: String, name: String) = withContext(Dispatchers.IO) {
+        if (name.isBlank()) return@withContext
+        dao.rename(id, name.trim(), System.currentTimeMillis())
+    }
+
+    suspend fun deleteDocument(id: String) = withContext(Dispatchers.IO) {
+        dao.deleteDocument(id) // cascade removes pages
+        imageStore.deleteDocument(id)
+    }
+
+    suspend fun deletePage(pageId: String) = withContext(Dispatchers.IO) {
+        val page = dao.getPage(pageId) ?: return@withContext
+        imageStore.deleteFile(page.originalPath)
+        imageStore.deleteFile(page.processedPath)
+        dao.deletePage(pageId)
+        reindex(page.documentId)
+        refreshMeta(page.documentId)
+        refreshDocumentText(page.documentId)
+    }
+
+    /** Moves a page one slot earlier (-1) or later (+1). */
+    suspend fun movePage(pageId: String, direction: Int) = withContext(Dispatchers.IO) {
+        val page = dao.getPage(pageId) ?: return@withContext
+        val pages = dao.getPages(page.documentId).toMutableList()
+        val index = pages.indexOfFirst { it.id == pageId }
+        val target = index + direction
+        if (index < 0 || target < 0 || target >= pages.size) return@withContext
+        val moved = pages.removeAt(index)
+        pages.add(target, moved)
+        pages.forEachIndexed { position, item -> dao.setPosition(item.id, position) }
+        refreshMeta(page.documentId)
+    }
+
+    // ---------------------------------------------------------------- reading
+
+    suspend fun userPages(documentId: String): List<PageEntity> = withContext(Dispatchers.IO) {
+        dao.getPages(documentId)
+    }
+
+    suspend fun loadPageBitmap(page: PageEntity, maxDimension: Int = 0): Bitmap? =
+        withContext(Dispatchers.IO) { imageStore.loadBitmap(page.displayPath, maxDimension) }
+
+    // -------------------------------------------------------------------- OCR
+
+    /**
+     * Runs OCR for every page that doesn't have a fresh result yet (or all of them
+     * when [force] is true), then rebuilds the document's aggregate text.
+     *
+     * Cached results are keyed by the image file, so re-cropping a page
+     * automatically invalidates its text.
+     */
+    suspend fun recognizeDocument(
+        documentId: String,
+        engine: OcrEngine,
+        force: Boolean = false,
+        onProgress: (OcrProgress) -> Unit = {}
+    ): String = withContext(Dispatchers.Default) {
+        val pages = dao.getPages(documentId)
+        if (pages.isEmpty()) return@withContext ""
+
+        pages.forEachIndexed { index, page ->
+            onProgress(
+                OcrProgress(index + 1, pages.size, "Reading page ${index + 1} of ${pages.size}…")
+            )
+            val bitmap = imageStore.loadBitmap(
+                page.displayPath,
+                DocumentProcessor.MAX_OUTPUT_DIMENSION
+            ) ?: return@forEachIndexed
+            ensurePageOcr(page, bitmap, engine, force)
+        }
+
+        refreshDocumentText(documentId)
+        dao.getDocument(documentId)?.ocrText.orEmpty()
+    }
+
+    /** Runs OCR for one page and returns the updated row. */
+    suspend fun recognizePage(
+        pageId: String,
+        engine: OcrEngine,
+        force: Boolean = false
+    ): PageEntity? = withContext(Dispatchers.Default) {
+        val page = dao.getPage(pageId) ?: return@withContext null
+        val bitmap = imageStore.loadBitmap(
+            page.displayPath,
+            DocumentProcessor.MAX_OUTPUT_DIMENSION
+        ) ?: return@withContext page
+        ensurePageOcr(page, bitmap, engine, force)
+        refreshDocumentText(page.documentId)
+        dao.getPage(pageId)
+    }
+
+    private suspend fun ensurePageOcr(
+        page: PageEntity,
+        bitmap: Bitmap,
+        engine: OcrEngine,
+        force: Boolean = false
+    ): OcrWordCodec.Decoded {
+        if (!force && page.hasFreshOcr) {
+            OcrWordCodec.decode(page.ocrWords)?.let { return it }
+        }
+
+        val result = runCatching { engine.recognize(bitmap) }.getOrElse { OcrResult.EMPTY }
+        val encoded = OcrWordCodec.encode(bitmap.width, bitmap.height, result.words)
+        dao.setPageOcr(page.id, result.text, encoded, page.displayPath)
+        return OcrWordCodec.Decoded(bitmap.width, bitmap.height, result.words)
+    }
+
+    /** Rebuilds the searchable document text from the individual pages. */
+    private suspend fun refreshDocumentText(documentId: String) {
+        val pages = dao.getPages(documentId)
+        val hasAny = pages.any { !it.ocrText.isNullOrBlank() }
+        if (!hasAny) {
+            dao.setDocumentOcrText(documentId, null, System.currentTimeMillis())
+            return
+        }
+        val combined = if (pages.size == 1) {
+            pages.first().ocrText.orEmpty()
+        } else {
+            pages.mapIndexed { index, page ->
+                "--- Page ${index + 1} ---\n${page.ocrText.orEmpty()}"
+            }.joinToString("\n\n")
+        }
+        dao.setDocumentOcrText(documentId, combined, System.currentTimeMillis())
+    }
+
+    // -----------------------------------------------------------------    PDF
+
+    /**
+     * Exports a **searchable PDF**: the page image plus an invisible text layer
+     * built from the OCR word boxes.
+     */
+    suspend fun exportSearchablePdf(
+        documentId: String,
+        engine: OcrEngine,
+        onProgress: (OcrProgress) -> Unit = {}
+    ): File? = withContext(Dispatchers.Default) {
+        val document = dao.getDocument(documentId) ?: return@withContext null
+        val pages = dao.getPages(documentId)
+        if (pages.isEmpty()) return@withContext null
+
+        val pdfPages = ArrayList<PdfPage>(pages.size)
+        pages.forEachIndexed { index, page ->
+            onProgress(
+                OcrProgress(index + 1, pages.size, "Reading page ${index + 1} of ${pages.size}…")
+            )
+            val bitmap = imageStore.loadBitmap(
+                page.displayPath,
+                DocumentProcessor.MAX_OUTPUT_DIMENSION
+            ) ?: return@forEachIndexed
+            val decoded = ensurePageOcr(page, bitmap, engine)
+            pdfPages += PdfPage(
+                bitmap = bitmap,
+                words = decoded.words,
+                sourceWidth = decoded.width,
+                sourceHeight = decoded.height
+            )
+        }
+        if (pdfPages.isEmpty()) return@withContext null
+
+        refreshDocumentText(documentId)
+        onProgress(OcrProgress(pages.size, pages.size, "Building searchable PDF…"))
+        pdfExporter.export(pdfPages, sanitize(document.name), null)
+    }
+
+    // --------------------------------------------------------- searchable JPGs
+
+    /**
+     * Writes one JPG per page with the OCR text embedded in EXIF metadata, plus a
+     * `.txt` sidecar per page and one for the whole document.
+     *
+     * The images can be shared straight into Google Drive / Files / email and stay
+     * searchable once they leave the app.
+     */
+    suspend fun exportSearchableImages(
+        documentId: String,
+        engine: OcrEngine,
+        onProgress: (OcrProgress) -> Unit = {}
+    ): ImageExport? = withContext(Dispatchers.Default) {
+        val document = dao.getDocument(documentId) ?: return@withContext null
+        val pages = dao.getPages(documentId)
+        if (pages.isEmpty()) return@withContext null
+
+        val folder = imageStore.createExportFolder(document.name)
+        val baseName = sanitize(document.name)
+        val images = ArrayList<File>(pages.size)
+        val combined = StringBuilder()
+
+        pages.forEachIndexed { index, page ->
+            onProgress(
+                OcrProgress(index + 1, pages.size, "Preparing page ${index + 1} of ${pages.size}…")
+            )
+            val bitmap = imageStore.loadBitmap(
+                page.displayPath,
+                DocumentProcessor.MAX_OUTPUT_DIMENSION
+            ) ?: return@forEachIndexed
+
+            ensurePageOcr(page, bitmap, engine)
+            val pageText = dao.getPage(page.id)?.ocrText.orEmpty()
+            val number = (index + 1).toString().padStart(2, '0')
+
+            images += imageStore.writeSearchableJpeg(
+                directory = folder,
+                fileName = "${baseName}_p$number.jpg",
+                bitmap = bitmap,
+                ocrText = pageText
+            )
+            if (pageText.isNotBlank()) {
+                File(folder, "${baseName}_p$number.txt").writeText(pageText)
+            }
+            combined.append("--- Page ${index + 1} ---\n").append(pageText).append("\n\n")
+        }
+
+        val textFile = if (combined.isNotBlank()) {
+            File(folder, "$baseName.txt").apply { writeText(combined.toString().trim()) }
+        } else {
+            null
+        }
+
+        refreshDocumentText(documentId)
+        ImageExport(images = images, textFile = textFile, folder = folder)
+    }
+
+    suspend fun saveTextFile(documentId: String, text: String): File? =
+        withContext(Dispatchers.IO) {
+            val document = dao.getDocument(documentId) ?: return@withContext null
+            val file = File(imageStore.exportsDir(), "${sanitize(document.name)}.txt")
+            file.writeText(text)
+            file
+        }
+
+    // ---------------------------------------------------------------- internal
+
+    private suspend fun reindex(documentId: String) {
+        dao.getPages(documentId).forEachIndexed { position, page ->
+            if (page.position != position) dao.setPosition(page.id, position)
+        }
+    }
+
+    private suspend fun refreshMeta(documentId: String) {
+        val first = dao.getPages(documentId).firstOrNull()
+        val thumbnail = first?.let { page ->
+            imageStore.loadBitmap(page.displayPath, 600)?.let { bitmap ->
+                imageStore.saveThumbnail(documentId, processor.thumbnail(bitmap))
+            }
+        }
+        dao.refreshMeta(documentId, thumbnail, System.currentTimeMillis())
+    }
+
+    private fun defaultName(timestamp: Long): String {
+        val format = SimpleDateFormat("d MMM yyyy, HH:mm", Locale.getDefault())
+        return "Scan ${format.format(Date(timestamp))}"
+    }
+
+    private fun sanitize(name: String): String =
+        name.replace(Regex("[^A-Za-z0-9 _-]"), "").trim().ifBlank { "scan" }.take(48)
+}

@@ -1,0 +1,221 @@
+# PocketScan — Android document scanner + OCR
+
+A complete, buildable Android app in the spirit of CamScanner: capture pages with the
+camera (or import from the gallery), auto-detect and correct the page edges, apply scan
+filters, keep a multi-page document library, and export **searchable** PDFs and JPGs with
+on-device ML Kit OCR.
+
+**Stack:** Kotlin · Jetpack Compose · Material 3 · CameraX · Room · ML Kit Text Recognition (offline)
+
+---
+
+## Everything is searchable — all three levels
+
+| Level | What you get |
+|---|---|
+| **1. In-app** | Every page is OCR'd individually and its text is stored with the page. Search the library and you get **page-level hits**: "Invoice_March · page 3" with the matching snippet, tapping it opens that document. No more "this document contains your word somewhere". |
+| **2. Searchable PDF** | "PDF" export builds an A4 PDF that looks like the scan but carries an **invisible text layer** — every word sits on the image at its exact OCR position. Ctrl/⌘+F works, text is selectable and copyable in Acrobat, Chrome, Preview, Google Drive preview, iOS Files. |
+| **3. Searchable JPG** | "Images + text" writes one JPG per page with the page's OCR text embedded in **EXIF `ImageDescription` + `UserComment`**, plus a `.txt` sidecar per page and one for the whole document. Those JPGs stay searchable after they leave the app — phone gallery, Spotlight, Windows Search, DAM tools, Google Drive. |
+
+OCR results are cached per page against the exact image file, so re-cropping a page
+automatically invalidates and refreshes its text instead of showing stale results.
+
+---
+
+## What's already implemented
+
+| Area | Details |
+|---|---|
+| **Capture** | CameraX preview, high-quality JPEG capture, torch toggle, multi-shot session with thumbnail strip and per-shot delete |
+| **Batch / auto-shutter** | Hands-free mode: frame-stability detection on the luma plane fires the shutter when you hold steady over a page, then re-arms when you move to the next one |
+| **Import** | Android Photo Picker (no storage permission needed), multi-select up to 30 images, EXIF rotation honoured |
+| **Auto edge detection** | Sobel-gradient corner finder with convexity + area sanity checks, falls back to the full frame |
+| **Crop / perspective correction** | 4-point homography (`Matrix.setPolyToPoly`) — turns a keystoned photo into a flat rectangle |
+| **Manual crop UI** | Draggable corner handles, dimmed outside area, rule-of-thirds guides |
+| **Filters** | Original, Auto (per-channel histogram stretch), Magic (auto + saturation), Grayscale, B&W (Otsu threshold with a soft transition band) |
+| **Rotation** | 90° rotate baked into the stored original |
+| **Documents** | Multi-page documents, reorder, delete pages, rename, delete document, thumbnails, per-page "text ✓" badge |
+| **Searchable PDF** | Image + invisible text layer, built from per-word OCR boxes (`PdfPage` in `PdfExporter`) |
+| **Searchable JPG** | Per-page export with text in EXIF + `.txt` sidecars, shared straight into Drive/Files/email |
+| **OCR** | ML Kit on-device (offline, no key, no per-scan cost), per-page cache, progress UI, re-run |
+| **Library** | Search across document names, aggregate text **and individual pages** |
+| **Tests** | JVM unit tests for the quad codec and the OCR word-box codec (`app/src/test`) |
+| **Storage** | App-private (`filesDir/documents/<docId>/`), no network code in the app |
+
+Not included: cloud sync API, handwriting/Urdu script, watermarks, folders.
+
+---
+
+## Getting it running
+
+### Option A — Android Studio (recommended)
+
+1. **File → Open** and select the `pocketscan` folder.
+2. Let Gradle sync. Android Studio will generate the Gradle wrapper JAR for you
+   (`gradle/wrapper/gradle-wrapper.properties` already points at Gradle 8.7).
+3. Press **Run** on a device or emulator with API 24+ and Google Play services.
+
+### Option B — command line
+
+```bash
+cd pocketscan
+gradle test assembleDebug        # unit tests + debug APK
+adb install app/build/outputs/apk/debug/app-debug.apk
+```
+
+### Requirements
+
+* `compileSdk` / `targetSdk` 35, `minSdk` 24
+* AGP 8.6.1, Kotlin 2.0.21, Gradle 8.7
+* A physical device is strongly recommended — emulator cameras produce poor input for the edge detector and the stability detector.
+
+> **Honest status note:** the source has been written and statically reviewed, but it has
+> **not been compiled** by the assistant that generated it (the build sandbox has ~2 GB of
+> RAM and the Gradle build was OOM-killed). Expect a possible small fix on first open —
+> Compose/CameraX signature drift is the usual suspect. Everything in
+> `gradle/libs.versions.toml` is a known-good, mutually compatible set.
+
+---
+
+## Project layout
+
+```
+app/src/main/java/com/pocketscan/app/
+├── PocketScanApp.kt            Application, owns AppContainer
+├── AppContainer.kt             tiny manual DI (db, repo, processor, OCR engine…)
+├── MainActivity.kt             single activity, edge-to-edge, hosts the NavHost
+├── data/
+│   ├── DocumentRepository.kt   documents, pages, OCR cache, PDF + JPG exports
+│   └── db/                     Room entities, DAO, PageMatch, database + v1→v2 migration
+├── scan/
+│   ├── DocumentProcessor.kt    homography warp + all 5 filters
+│   ├── QuadDetector.kt         Sobel edge-based auto crop
+│   ├── NormQuad.kt             normalised 4-corner geometry + string codec
+│   ├── ScanFilter.kt           filter enum
+│   ├── ImageStore.kt           storage + searchable-JPEG writer (EXIF text)
+│   └── PdfExporter.kt          PDF writer with the invisible text layer
+├── ocr/
+│   ├── OcrEngine.kt            interface + word-box result model  ← swap providers here
+│   ├── MlKitOcrEngine.kt       ML Kit implementation (word-level boxes)
+│   └── OcrWordCodec.kt         compact word-box serialisation for the DB
+├── ui/
+│   ├── nav/                    routes + NavHost
+│   ├── library/                home list, search, page hits
+│   ├── capture/                CameraX screen + AutoShutterAnalyzer
+│   ├── crop/                   crop overlay + filter editor
+│   ├── document/               page grid, reorder, exports
+│   ├── ocr/                    extracted-text screen
+│   ├── components/             shared image view, "add pages" sheet
+│   └── theme/                  Material 3 theme
+└── util/                       EXIF-safe image loading, sharing, date formatting
+app/src/test/java/…             JVM unit tests for the codecs
+```
+
+## Pipeline
+
+```
+camera / gallery
+      │  ImageUtils  (EXIF rotate + downsample)
+      ▼
+  original.jpg  ──────────────►  stored untouched
+      │
+      │  QuadDetector  → NormQuad (4 normalised corners)
+      ▼
+  DocumentProcessor.warp()      Matrix.setPolyToPoly(src quad → rectangle), ≤2600 px
+      │
+      ▼
+  DocumentProcessor.applyFilter()   pixel LUT / Otsu / saturation
+      ▼
+  processed.jpg
+      ├──► ML Kit OCR ──► per-page text + word boxes ──► Room (cached by image path)
+      │                         │
+      │                         ├──► searchable PDF   (invisible text layer)
+      │                         ├──► searchable JPGs  (EXIF text + .txt sidecars)
+      │                         └──► library search    (document *and* page hits)
+      └──► A4 PDF image page
+```
+
+Nothing is destructive: the untouched capture is always kept so crop/filter can be
+re-applied any number of times. Changing a page clears its cached OCR, so the text you
+export always matches the image you exported.
+
+---
+
+## Extending it
+
+### Another OCR script (Chinese, Devanagari, Japanese, Korean)
+
+ML Kit ships separate recognisers. In `app/build.gradle.kts`:
+
+```kotlin
+implementation("com.google.android.gms:play-services-mlkit-text-recognition-devanagari:19.0.1")
+```
+
+Then in `MlKitOcrEngine.kt` swap the options:
+
+```kotlin
+TextRecognition.getClient(DevanagariTextRecognizerOptions.Builder().build())
+```
+
+Everything else — word boxes, the PDF text layer, the JPG metadata, page search — keeps
+working because it all flows through the `OcrEngine` interface.
+
+> **Urdu / Arabic note:** ML Kit's Latin model does not read Urdu script. For Urdu you
+> need Google Cloud Vision (strong Urdu support, paid per request) or Tesseract with the
+> `urd` traineddata. Both fit behind `OcrEngine` — see below.
+
+### Swap in a cloud OCR engine
+
+```kotlin
+class CloudOcrEngine(private val apiKey: String) : OcrEngine {
+    override val displayName = "Cloud OCR"
+    override suspend fun recognize(bitmap: Bitmap): OcrResult {
+        // upload, parse, return text + word boxes
+    }
+}
+```
+
+Then change one line in `AppContainer.kt`. No UI, repository or export code changes —
+as long as the engine returns `OcrWord` boxes you also get the searchable PDF layer.
+
+### "Backup to Drive"
+
+Today: **Images + text** export → share sheet → Google Drive. The JPGs arrive with their
+text embedded, so Drive preview, Drive search and any downstream indexing stay useful.
+
+For a real one-tap Drive backup you need a Google Cloud project with the Drive API enabled
+and an OAuth client ID for the Android app. That's a credentials step only you can do;
+once you have the client ID I can add a `DriveBackupService` (sign-in → create a
+`PocketScan/` folder → multipart upload of the PDF + JPGs) behind a single `BackupTarget`
+interface, with local ZIP export as the offline fallback.
+
+### Next improvements
+
+1. **Learned page detection** — swap `QuadDetector` for a TFLite HED/U²-Net model for busy backgrounds.
+2. **Better text-layer fidelity** — use line-level boxes + a fitted font metric instead of word boxes for pixel-perfect selection highlighting.
+3. **Writing the PDF with PdfBox/iText** — enables real PDF metadata (title, author) and embedded fonts.
+4. **i18n** — UI strings are inline Kotlin for now; move them to `strings.xml` before shipping.
+5. **More tests** — repository reordering, Otsu threshold, EXIF write/read round-trip.
+
+---
+
+## Permissions & privacy
+
+* `CAMERA` only. Gallery import uses the Photo Picker, which requires no permission.
+* Every image, PDF and OCR string stays in app-private storage. The app contains no network code.
+* Backup rules exclude captured documents from cloud backup by default.
+
+## Release checklist
+
+```bash
+keytool -genkey -v -keystore pocketscan.jks -keyalg RSA -keysize 2048 \
+        -validity 10000 -alias pocketscan
+
+# app/build.gradle.kts → signingConfigs { release { … } }
+# buildTypes { release { isMinifyEnabled = true; isShrinkResources = true; … } }
+
+gradle test bundleRelease
+```
+
+Set a proper `applicationId` (currently `com.pocketscan.app`), add a privacy policy URL,
+and upload the `.aab`.

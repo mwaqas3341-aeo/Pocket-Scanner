@@ -1,0 +1,188 @@
+# START HERE — opening PocketScan in Android Studio
+
+Zero prior Android Studio knowledge assumed. Follow this top to bottom.
+Total time: **20–40 minutes**, most of it waiting for downloads.
+
+---
+
+## First, a 30-second mental model
+
+Android Studio is just a big editor with four things you need to care about:
+
+| Where | What it is |
+|---|---|
+| **Top-right: ▶ green triangle** | Runs the app on a phone/emulator |
+| **Bottom bar: "Build" / "Sync" tabs** | Where progress and errors appear. **This is where you look when something fails.** |
+| **Left sidebar: project tree** | The files I wrote (`app/src/main/java/…`) |
+| **A progress bar at the bottom-right** | Anytime it's spinning, the computer is working — **wait, don't click anything** |
+
+Two words you'll see constantly:
+
+* **Gradle** — the build system. It downloads the libraries the app needs and turns code into an installable app. The *first* run downloads ~1–2 GB. This is normal and slow.
+* **Sync** — Gradle reading my `build.gradle.kts` files and setting everything up.
+
+---
+
+## Step 0 — Get the project folder on your computer
+
+1. In this chat, download **`pocketscan.zip`** from the workspace file list.
+2. Unzip it. You should end up with a folder named **`pocketscan`** that directly contains:
+   `settings.gradle.kts`, `build.gradle.kts`, `gradle.properties`, and an `app` folder.
+3. Put it somewhere simple, e.g.
+   * Windows: `C:\Users\<you>\AndroidStudioProjects\pocketscan`
+   * Mac: `/Users/<you>/AndroidStudioProjects/pocketscan`
+
+⚠️ If you unzip and see `pocketscan/pocketscan/…`, go one level deeper — open the inner one.
+
+---
+
+## Step 1 — Open the project
+
+You're on Android Studio's welcome screen (the one with "New Project", "Open", "Get from VCS").
+
+1. Click **Open** — *not* "New Project". A file picker appears.
+2. Navigate to and **select the `pocketscan` folder itself** (single click), then press **Open** / **OK**.
+3. Android Studio asks **"Trust and Open Project?"** → click **Trust Project**.
+
+> Why "Open" and not "New Project": "New Project" starts a blank app. I already made the project — you're opening an existing one.
+
+The window will load and immediately start **"Gradle Sync"**.
+
+---
+
+## Step 2 — The first sync (the slow part)
+
+Bottom of the screen shows something like *"Gradle: Downloading…"* or a progress bar.
+
+**Wait. Do not click around.** On a home connection this takes **5–20 minutes**.
+
+Things that may pop up — all normal, click as noted:
+
+| Popup | What to do |
+|---|---|
+| "Android SDK is missing / Install missing components" | **Install** (or "Accept"). It downloads platform 35 + build tools. |
+| A licence dialog with several "Accept" checkboxes | Tick all / **Accept** |
+| "Gradle JDK is not configured" or "unsupported Java" | Settings → Build, Execution, Deployment → Build Tools → Gradle → **Gradle JDK = 17 or 21 (Embedded)** |
+| "Plugin update available" | Ignore for now |
+| "This project uses AGP 8.6.1 which requires a newer Android Studio" | You need Android Studio **Ladybug (2024.2) or newer** → **Help → Check for Updates**, update, reopen. Or tell me — I'll downgrade the versions to match yours. |
+
+✅ **You're done with this step when** the bottom bar stops spinning and the left tree shows
+`app → java → com.pocketscan.app → …` without any red text.
+
+If there's red text, see **Troubleshooting** at the bottom.
+
+---
+
+## Step 3 — Get a phone to run it on
+
+Do **one** of these.
+
+### Option A — your real Android phone (recommended 👍)
+
+Cameras, torch and auto-capture all work properly here.
+
+1. On the phone: **Settings → About phone → tap "Build number" 7 times** → "You are now a developer".
+2. **Settings → System → Developer options → enable "USB debugging"**.
+3. Plug the phone into the computer with a **data** USB cable (some cables are charge-only).
+4. On the phone tap **Allow USB debugging** → **Allow**.
+5. Back in Android Studio, the device dropdown (top bar, left of ▶) should list your phone.
+
+> PocketScan needs Android 7.0 (API 24) or newer and Google Play services (for ML Kit OCR). Basically any phone from the last ~6 years.
+
+### Option B — emulator (no phone needed)
+
+1. Right sidebar → **Device Manager** (or **More Actions → Virtual Device Manager** on the welcome screen).
+2. **+ Create Virtual Device** → pick **Pixel 7** → Next.
+3. Choose a system image with a download arrow next to it, e.g. **API 35 (Google Play)** → download → Next → Finish.
+4. Start it from the ▶ in Device Manager.
+
+⚠️ Emulator caveat: its camera shows a fake animated room. The **auto edge detection and auto-shutter will behave badly**. Import from gallery instead, or use a real phone.
+
+---
+
+## Step 4 — Run it
+
+1. Pick your device in the dropdown at the top (left of the ▶ button).
+2. Click the **green ▶ Run 'app'**.
+
+First build takes **3–8 minutes** (it compiles my ~40 Kotlin files). The app installs and opens by itself.
+
+**What you should see:** a mostly empty screen titled **PocketScan**, "Scan · crop · OCR", a search icon top-right, and a blue **Scan** button bottom-right.
+
+---
+
+## Step 5 — Test it without a camera (2 minutes)
+
+Fastest way to prove the whole pipeline works:
+
+1. Tap **Scan → Gallery**.
+2. Pick any photo of a document/paper/receipt (screenshot something if you need to).
+3. It imports and opens the document screen with page 1.
+4. Tap the page → the **Crop & Filter** screen:
+   * **Crop** tab: drag the four white corner handles onto the page corners.
+   * **Filter** tab: try **B&W** and **Magic**.
+   * Tap **Save** (top-right). Save takes a second — it's re-rendering at full resolution.
+5. Back on the document screen, tap **Text** (bottom-right) → the OCR screen runs and shows
+   the extracted text. If it's blank, the photo had no readable text — try a real page.
+
+Now the camera path: **Scan → Camera** → allow the camera → point at a page → tap the shutter
+→ **Done**. On a real phone, tap the ✨ icon to turn on **auto-capture** and just hold steady
+over each page.
+
+---
+
+## Step 6 — Prove the "searchable" part really works
+
+**Searchable PDF:**
+1. In a document, tap **PDF**. Pick where to send it (Gmail, Files, Drive…).
+2. Open the PDF. It looks like an image — now press **Ctrl+F** (or the magnifier) and search a
+   word you saw in the OCR text. It will be found and highlighted. That's the invisible text layer.
+
+**Searchable JPG:**
+1. Document → **⋮ menu → Images + text (JPG)**.
+2. Save to Drive or Files. Each page arrives as `name_p01.jpg` with the text in its metadata,
+   plus `name_p01.txt`.
+
+**Search inside the app:**
+1. Go back to the library, tap the 🔍 icon, type a word that appeared in any page.
+2. You'll get a **"Pages containing 'word'"** section listing the exact page and document.
+
+---
+
+## Troubleshooting — the errors you're most likely to hit
+
+Open the **Build** tab at the bottom and look at the **first** error line, not the last.
+
+| What you see | What it means | Fix |
+|---|---|---|
+| `SDK location not found` | Android Studio doesn't know where the SDK is | It normally creates `local.properties` itself. File → Sync Project with Gradle Files again. |
+| `Unsupported class file major version` / `requires Java 17` | Wrong JDK | Settings → Build Tools → Gradle → **Gradle JDK: 17 or 21** → Apply → Sync |
+| `Could not find com.android.tools.build:gradle:8.6.1` | No internet / proxy at first sync | Connect and **File → Sync Project with Gradle Files** |
+| `Failed to resolve: androidx.compose…` | Partial download | **File → Sync Project with Gradle Files**, or Build → Clean Project then Build → Rebuild |
+| `error: unresolved reference: …` in a `.kt` file | My code has a small API mismatch (I couldn't compile it — 2 GB sandbox) | **Send me the error line + the file name.** Most of these are one-line fixes. |
+| App installs but crashes on open | Runtime problem | Bottom panel → **Logcat** → filter by `pocketscan` → send me the red `FATAL EXCEPTION` block |
+| Gradle sync stuck at 0% for 15+ min | Slow network or a blocked download | Check internet; File → Invalidate Caches → Restart |
+| Emulator: "HAXM / hypervisor not installed" | Virtualisation off | BIOS → enable VT-x/SVM, or just use a real phone |
+
+---
+
+## How to ask me for help (so I can fix it in one shot)
+
+Paste **three things**:
+
+1. The **file name** the error mentions (e.g. `CropFilterScreen.kt`).
+2. The **first error line and the 3–5 lines under it** from the Build tab.
+3. Which step you were on (sync? build? run? crash?).
+
+Screenshots of the Build/Logcat panel work too — the text is what matters.
+
+---
+
+## After it runs — what we can do next
+
+1. Sign the app and build a real release `.aab` for the Play Store.
+2. Native one-tap **Google Drive backup** (needs an OAuth client ID from your Google Cloud project — a 10-minute job I'll walk you through).
+3. Urdu OCR via Google Cloud Vision or Tesseract (ML Kit's Latin model can't read Urdu script).
+4. A learned page-detection model for messy backgrounds.
+
+Say the word and we'll do them one at a time.

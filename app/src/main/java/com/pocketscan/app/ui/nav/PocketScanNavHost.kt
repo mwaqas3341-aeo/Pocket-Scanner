@@ -1,0 +1,102 @@
+package com.pocketscan.app.ui.nav
+
+import androidx.compose.runtime.Composable
+import androidx.navigation.NavType
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.rememberNavController
+import androidx.navigation.navArgument
+import com.pocketscan.app.ui.capture.CaptureScreen
+import com.pocketscan.app.ui.crop.CropFilterScreen
+import com.pocketscan.app.ui.document.DocumentScreen
+import com.pocketscan.app.ui.library.LibraryScreen
+import com.pocketscan.app.ui.ocr.OcrScreen
+
+object Routes {
+    const val LIBRARY = "library"
+    const val CAPTURE = "capture?docId={docId}"
+    const val DOCUMENT = "document/{docId}"
+    const val CROP = "crop/{pageId}"
+    const val OCR = "ocr/{docId}"
+
+    fun capture(documentId: String? = null): String =
+        if (documentId == null) "capture" else "capture?docId=$documentId"
+
+    fun document(id: String): String = "document/$id"
+
+    fun crop(pageId: String): String = "crop/$pageId"
+
+    fun ocr(documentId: String): String = "ocr/$documentId"
+}
+
+@Composable
+fun PocketScanNavHost() {
+    val navController = rememberNavController()
+
+    NavHost(navController = navController, startDestination = Routes.LIBRARY) {
+
+        composable(Routes.LIBRARY) {
+            LibraryScreen(
+                onOpenDocument = { documentId ->
+                    navController.navigate(Routes.document(documentId))
+                },
+                onNewScan = {
+                    navController.navigate(Routes.capture())
+                }
+            )
+        }
+
+        composable(
+            route = Routes.CAPTURE,
+            arguments = listOf(
+                navArgument("docId") {
+                    type = NavType.StringType
+                    nullable = true
+                    defaultValue = null
+                }
+            )
+        ) { entry ->
+            val existingDocumentId = entry.arguments?.getString("docId")
+            CaptureScreen(
+                existingDocumentId = existingDocumentId,
+                onClose = { navController.popBackStack() },
+                onFinished = { documentId ->
+                    if (existingDocumentId == null) {
+                        navController.popBackStack()
+                        navController.navigate(Routes.document(documentId))
+                    } else {
+                        navController.popBackStack()
+                    }
+                }
+            )
+        }
+
+        composable(Routes.DOCUMENT) { entry ->
+            val documentId = entry.arguments?.getString("docId").orEmpty()
+            DocumentScreen(
+                documentId = documentId,
+                onBack = { navController.popBackStack() },
+                onEditPage = { pageId -> navController.navigate(Routes.crop(pageId)) },
+                onExtractText = { navController.navigate(Routes.ocr(documentId)) },
+                onAddFromCamera = { navController.navigate(Routes.capture(documentId)) }
+            )
+        }
+
+        composable(Routes.CROP) { entry ->
+            val pageId = entry.arguments?.getString("pageId").orEmpty()
+            CropFilterScreen(
+                pageId = pageId,
+                initialFilterId = null,
+                onDone = { navController.popBackStack() }
+            )
+        }
+
+        composable(Routes.OCR) { entry ->
+            val documentId = entry.arguments?.getString("docId").orEmpty()
+            OcrScreen(
+                documentId = documentId,
+                onBack = { navController.popBackStack() }
+            )
+        }
+    }
+}
