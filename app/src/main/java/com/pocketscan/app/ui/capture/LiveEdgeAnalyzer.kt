@@ -20,8 +20,6 @@ class LiveEdgeAnalyzer(
     private val onQuad: (quad: NormQuad?, aspect: Float) -> Unit
 ) : ImageAnalysis.Analyzer {
 
-    private val detector = QuadDetector()
-
     @Volatile
     private var lastRunAt = 0L
 
@@ -33,7 +31,7 @@ class LiveEdgeAnalyzer(
 
             val rotation = image.imageInfo.rotationDegrees
             val bitmap = image.toBitmap()
-            val quad = detector.detect(bitmap)
+            val quad = QuadDetector.detect(bitmap)
             bitmap.recycle()
 
             val displayedWidth = if (rotation % 180 == 0) image.width else image.height
