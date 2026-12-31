@@ -13,13 +13,15 @@ interface DocumentDao {
     @Query(
         """
         SELECT * FROM documents
-        WHERE :query = ''
-           OR name LIKE '%' || :query || '%'
-           OR (ocrText IS NOT NULL AND ocrText LIKE '%' || :query || '%')
+        WHERE deletedAt IS NULL
+          AND (folderId = :folderId OR :folderId IS NULL)
+          AND (:query = ''
+               OR name LIKE '%' || :query || '%'
+               OR (ocrText IS NOT NULL AND ocrText LIKE '%' || :query || '%'))
         ORDER BY updatedAt DESC
         """
     )
-    fun observeDocuments(query: String): Flow<List<DocumentEntity>>
+    fun observeDocuments(query: String, folderId: String?): Flow<List<DocumentEntity>>
 
     /** Page-level hits — every JPG is individually searchable. */
     @Query(
@@ -28,6 +30,7 @@ interface DocumentDao {
         FROM pages
         INNER JOIN documents ON documents.id = pages.documentId
         WHERE :query != ''
+          AND documents.deletedAt IS NULL
           AND pages.ocrText IS NOT NULL
           AND pages.ocrText LIKE '%' || :query || '%'
         ORDER BY documents.updatedAt DESC, pages.position ASC
@@ -48,20 +51,21 @@ interface DocumentDao {
         SELECT pages.*, documents.name AS documentName
         FROM pages
         INNER JOIN documents ON documents.id = pages.documentId
+        WHERE documents.deletedAt IS NULL
         ORDER BY documents.updatedAt DESC, pages.position ASC
         LIMIT :limit
         """
     )
     fun observeRecentPages(limit: Int): Flow<List<PageMatch>>
 
-    @Query("SELECT COUNT(*) FROM documents")
+    @Query("SELECT COUNT(*) FROM documents WHERE deletedAt IS NULL")
     suspend fun countDocuments(): Int
 
     @Query("SELECT COUNT(*) FROM pages")
     suspend fun countPages(): Int
 
     /** Every document — used by the Drive backup to compare against what is already uploaded. */
-    @Query("SELECT * FROM documents ORDER BY updatedAt DESC")
+    @Query("SELECT * FROM documents WHERE deletedAt IS NULL ORDER BY updatedAt DESC")
     suspend fun getAllDocuments(): List<DocumentEntity>
 
     @Query("SELECT * FROM documents WHERE id = :id")
@@ -119,4 +123,56 @@ interface DocumentDao {
         """
     )
     suspend fun refreshMeta(id: String, thumbnail: String?, now: Long)
+
+    // ------------------------------------------------------------------ trash
+
+    @Query("SELECT * FROM documents WHERE deletedAt IS NOT NULL ORDER BY deletedAt DESC")
+    fun observeTrash(): Flow<List<DocumentEntity>>
+
+    @Query("SELECT * FROM documents WHERE deletedAt IS NOT NULL ORDER BY deletedAt DESC")
+    suspend fun getTrash(): List<DocumentEntity>
+
+    @Query("UPDATE documents SET deletedAt = :now WHERE id = :id")
+    suspend fun trash(id: String, now: Long)
+
+    @Query("UPDATE documents SET deletedAt = NULL WHERE id = :id")
+    suspend fun restore(id: String)
+
+    @Query("DELETE FROM documents WHERE deletedAt IS NOT NULL")
+    suspend fun purgeTrash()
+
+    @Query("SELECT COUNT(*) FROM documents WHERE deletedAt IS NOT NULL")
+    fun observeTrashCount(): Flow<Int>
+
+    // ------------------------------------------------------------------ folders
+
+    @Query("SELECT * FROM folders ORDER BY sortOrder ASC, createdAt ASC")
+    fun observeFolders(): Flow<List<FolderEntity>>
+
+    @Query("SELECT * FROM folders ORDER BY sortOrder ASC, createdAt ASC")
+    suspend fun getFolders(): List<FolderEntity>
+
+    @Query("SELECT * FROM folders WHERE id = :id")
+    suspend fun getFolder(id: String): FolderEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertFolder(folder: FolderEntity)
+
+    @Query("UPDATE folders SET driveFolderId = :driveFolderId WHERE id = :id")
+    suspend fun setFolderDriveId(id: String, driveFolderId: String?)
+
+    @Query("UPDATE folders SET name = :name WHERE id = :id")
+    suspend fun renameFolder(id: String, name: String)
+
+    @Query("DELETE FROM folders WHERE id = :id")
+    suspend fun deleteFolder(id: String)
+
+    @Query("UPDATE documents SET folderId = :folderId WHERE id = :id")
+    suspend fun setDocumentFolder(id: String, folderId: String?)
+
+    @Query("UPDATE documents SET folderId = NULL WHERE folderId = :folderId")
+    suspend fun clearFolder(folderId: String)
+
+    @Query("SELECT COUNT(*) FROM documents WHERE folderId = :folderId AND deletedAt IS NULL")
+    suspend fun countInFolder(folderId: String): Int
 }

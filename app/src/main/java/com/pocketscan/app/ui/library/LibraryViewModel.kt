@@ -7,6 +7,7 @@ import androidx.lifecycle.viewModelScope
 import com.pocketscan.app.data.DocumentRepository
 import com.pocketscan.app.ocr.OcrEngine
 import com.pocketscan.app.data.db.DocumentEntity
+import com.pocketscan.app.data.db.FolderEntity
 import com.pocketscan.app.data.db.PageMatch
 import com.pocketscan.app.util.ImageUtils
 import com.pocketscan.app.scan.ShareQuality
@@ -20,6 +21,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
@@ -31,20 +33,35 @@ import kotlinx.coroutines.withContext
 class LibraryViewModel(
     private val repository: DocumentRepository,
     private val context: Context,
-    private val ocrEngine: OcrEngine
+    private val ocrEngine: OcrEngine,
+    /** Used to create the matching folder in Drive as soon as a folder is made here. */
+    private val driveBackup: com.pocketscan.app.backup.DriveBackupManager? = null
 ) : ViewModel() {
 
     data class UiState(
         val busy: Boolean = false,
         val status: String? = null,
-        val message: String? = null
+        val message: String? = null,
+        /** Ids of the scans moved to the trash by the last action, so they can be put back. */
+        val trashedIds: List<String> = emptyList(),
+        /** Bumped every time something is trashed — the screen offers Undo when it changes. */
+        val trashEvent: Int = 0
     )
 
     private val query = MutableStateFlow("")
 
-    val documents: StateFlow<List<DocumentEntity>> = query
-        .debounce { if (it.isBlank()) 0L else 250L }
-        .flatMapLatest { repository.documents(it) }
+    /** Which folder the list is showing; null = every folder (and unfiled scans). */
+    private val folderFilter = MutableStateFlow<String?>(null)
+    val activeFolder: StateFlow<String?> = folderFilter.asStateFlow()
+
+    val folders: StateFlow<List<FolderEntity>> = repository.folders()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    val documents: StateFlow<List<DocumentEntity>> = combine(
+        query.debounce { if (it.isBlank()) 0L else 250L },
+        folderFilter
+    ) { text, folder -> text to folder }
+        .flatMapLatest { (text, folder) -> repository.documents(text, folder) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     /** Individual page hits, so a search can point at the exact JPG. */
@@ -91,8 +108,75 @@ class LibraryViewModel(
         viewModelScope.launch { repository.renameDocument(document.id, name) }
     }
 
+    fun setFolder(folderId: String?) {
+        folderFilter.value = folderId
+        clearSelection()
+    }
+
+    suspend fun createFolder(name: String): FolderEntity = repository.createFolder(name)
+
+    /** Makes a folder and (when something is selected) drops those scans straight into it. */
+    fun createFolderAndMove(
+        name: String,
+        ids: List<String>,
+        onCreated: (String) -> Unit
+    ) {
+        viewModelScope.launch {
+            _uiState.value = UiState(busy = true, status = "Creating the folder…")
+            val folder = repository.createFolder(name)
+            if (ids.isNotEmpty()) repository.moveToFolder(ids, folder.id)
+            _selection.value = emptySet()
+            _uiState.value = UiState(
+                message = if (ids.isEmpty()) {
+                    "Folder “${folder.name}” created"
+                } else {
+                    "Moved ${ids.size} scan(s) into “${folder.name}”"
+                }
+            )
+            onCreated(folder.id)
+            // Mirror it in Drive straight away; a failure is not worth interrupting anyone for,
+            // the next backup creates it.
+            runCatching { driveBackup?.syncFolders() }
+        }
+    }
+
+    fun moveSelectedToFolder(folderId: String?) {
+        val ids = _selection.value.toList()
+        if (ids.isEmpty()) return
+        viewModelScope.launch {
+            repository.moveToFolder(ids, folderId)
+            _selection.value = emptySet()
+            _uiState.value = UiState(message = "Moved ${ids.size} scan(s)")
+        }
+    }
+
+    /** Deleting means "move to the trash" — reversible, and the screen offers an Undo. */
     fun delete(document: DocumentEntity) {
-        viewModelScope.launch { repository.deleteDocument(document.id) }
+        viewModelScope.launch {
+            repository.trashDocument(document.id)
+            _uiState.update { current ->
+                current.copy(
+                    message = "Moved “${document.name}” to the trash",
+                    trashedIds = listOf(document.id),
+                    trashEvent = current.trashEvent + 1
+                )
+            }
+        }
+    }
+
+    /** Puts back whatever the last trash action removed. */
+    fun undoTrash() {
+        val ids = _uiState.value.trashedIds
+        if (ids.isEmpty()) return
+        viewModelScope.launch {
+            ids.forEach { repository.restoreDocument(it) }
+            _uiState.update {
+                it.copy(
+                    message = "Restored",
+                    trashedIds = emptyList()
+                )
+            }
+        }
     }
 
     /**
@@ -120,10 +204,18 @@ class LibraryViewModel(
         val ids = _selection.value.toList()
         if (ids.isEmpty()) return
         viewModelScope.launch {
-            _uiState.value = UiState(busy = true, status = "Deleting ${ids.size} scan(s)…")
-            ids.forEach { repository.deleteDocument(it) }
+            _uiState.value = UiState(busy = true, status = "Moving ${ids.size} scan(s) to the trash…")
+            ids.forEach { repository.trashDocument(it) }
             _selection.value = emptySet()
-            _uiState.value = UiState(message = "Deleted ${ids.size} scan(s)")
+            _uiState.update {
+                it.copy(
+                    busy = false,
+                    status = null,
+                    message = "Moved ${ids.size} scan(s) to the trash",
+                    trashedIds = ids,
+                    trashEvent = it.trashEvent + 1
+                )
+            }
         }
     }
 

@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -33,7 +34,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.CreateNewFolder
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.DriveFileMove
+import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.DocumentScanner
 import androidx.compose.material.icons.filled.Edit
@@ -48,6 +52,10 @@ import androidx.compose.material.icons.outlined.DocumentScanner
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.AssistChip
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExtendedFloatingActionButton
@@ -58,9 +66,12 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -102,11 +113,17 @@ fun LibraryScreen(
     onOpenTool: (ToolId) -> Unit = {},
     onOpenTools: () -> Unit = {},
     onSelectTab: (HomeTab) -> Unit = {},
-    onImportPdf: () -> Unit = {}
+    onImportPdf: () -> Unit = {},
+    onOpenTrash: () -> Unit = {}
 ) {
     val viewModel: LibraryViewModel = viewModel(
         factory = containerFactory<LibraryViewModel> { container ->
-            LibraryViewModel(container.repository, container.context, container.ocrEngine)
+            LibraryViewModel(
+                repository = container.repository,
+                context = container.context,
+                ocrEngine = container.ocrEngine,
+                driveBackup = container.driveBackup
+            )
         }
     )
 
@@ -115,6 +132,8 @@ fun LibraryScreen(
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val searchActive by viewModel.searchActive.collectAsStateWithLifecycle()
     val selectedIds by viewModel.selection.collectAsStateWithLifecycle()
+    val folders by viewModel.folders.collectAsStateWithLifecycle()
+    val activeFolder by viewModel.activeFolder.collectAsStateWithLifecycle()
 
     var searchQuery by remember { mutableStateOf("") }
     var showSourceSheet by remember { mutableStateOf(false) }
@@ -125,6 +144,7 @@ fun LibraryScreen(
     // Which output the Good / Best / Excellent question is being asked for.
     var pendingExport by remember { mutableStateOf<PendingExport?>(null) }
     var showDeleteSelected by remember { mutableStateOf(false) }
+    var showMoveToFolder by remember { mutableStateOf(false) }
 
     val snackbarHostState = remember { SnackbarHostState() }
 
@@ -152,11 +172,31 @@ fun LibraryScreen(
         }
     }
 
-    uiState.message?.let { message ->
-        LaunchedEffect(message) {
+    // Messages, plus an Undo button whenever the last thing that happened was a deletion —
+    // deleting is now a move to the trash, so putting it back is one tap.
+    val trashedIds = uiState.trashedIds
+    LaunchedEffect(uiState.trashEvent) {
+        val message = uiState.message ?: return@LaunchedEffect
+        viewModel.clearMessage()
+        if (trashedIds.isEmpty()) {
             snackbarHostState.showSnackbar(message)
-            viewModel.clearMessage()
+        } else {
+            val result = snackbarHostState.showSnackbar(
+                message = message,
+                actionLabel = "Undo",
+                withDismissAction = true,
+                duration = SnackbarDuration.Long
+            )
+            if (result == SnackbarResult.ActionPerformed) viewModel.undoTrash()
         }
+    }
+
+    LaunchedEffect(uiState.message) {
+        // Any message that did not come with a deletion still deserves to be seen.
+        val message = uiState.message ?: return@LaunchedEffect
+        if (uiState.trashedIds.isNotEmpty()) return@LaunchedEffect
+        viewModel.clearMessage()
+        snackbarHostState.showSnackbar(message)
     }
 
     Scaffold(
@@ -171,6 +211,9 @@ fun LibraryScreen(
                         )
                     },
                     actions = {
+                        IconButton(onClick = { showMoveToFolder = true }) {
+                            Icon(Icons.Filled.DriveFileMove, contentDescription = "Move to folder")
+                        }
                         IconButton(onClick = { viewModel.selectAll(documents.map { it.id }) }) {
                             Icon(Icons.Filled.SelectAll, contentDescription = "Select all")
                         }
@@ -244,6 +287,16 @@ fun LibraryScreen(
                                     onClick = {
                                         appMenuOpen = false
                                         onOpenBackup()
+                                    }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Trash") },
+                                    leadingIcon = {
+                                        Icon(Icons.Filled.Delete, contentDescription = null)
+                                    },
+                                    onClick = {
+                                        appMenuOpen = false
+                                        onOpenTrash()
                                     }
                                 )
                                 DropdownMenuItem(
@@ -384,6 +437,17 @@ fun LibraryScreen(
                             onImport = { showSourceSheet = true },
                             onOpenTools = onOpenTools,
                             onOpenTool = onOpenTool
+                        )
+                    }
+                }
+
+                if (!searchActive && (folders.isNotEmpty() || documents.isNotEmpty())) {
+                    item(key = "folder-chips") {
+                        FolderChipRow(
+                            folders = folders,
+                            activeFolder = activeFolder,
+                            onSelect = { viewModel.setFolder(it) },
+                            onNewFolder = { showMoveToFolder = true }
                         )
                     }
                 }
@@ -536,6 +600,25 @@ fun LibraryScreen(
                     PendingExportKind.GALLERY ->
                         viewModel.saveDocumentsToGallery(request.ids, quality)
                 }
+            }
+        )
+    }
+
+    if (showMoveToFolder) {
+        MoveToFolderDialog(
+            folders = folders,
+            selectionCount = selectedIds.size,
+            onDismiss = { showMoveToFolder = false },
+            onPick = { folderId ->
+                viewModel.moveSelectedToFolder(folderId)
+                showMoveToFolder = false
+            },
+            onCreate = { name ->
+                viewModel.createFolderAndMove(name, selectedIds.toList()) { newId ->
+                    // Nothing was selected: show the new, empty folder.
+                    if (selectedIds.isEmpty()) viewModel.setFolder(newId)
+                }
+                showMoveToFolder = false
             }
         )
     }
@@ -837,3 +920,113 @@ internal fun RenameDialog(
 private data class PendingExport(val kind: PendingExportKind, val ids: List<String>)
 
 private enum class PendingExportKind { SHARE, GALLERY }
+
+/** The folder strip above the list: "All", then one chip per folder, then "New folder". */
+@Composable
+private fun FolderChipRow(
+    folders: List<com.pocketscan.app.data.db.FolderEntity>,
+    activeFolder: String?,
+    onSelect: (String?) -> Unit,
+    onNewFolder: () -> Unit
+) {
+    LazyRow(
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        contentPadding = PaddingValues(vertical = 2.dp)
+    ) {
+        item(key = "all") {
+            FilterChip(
+                selected = activeFolder == null,
+                onClick = { onSelect(null) },
+                label = { Text("All") }
+            )
+        }
+        items(folders, key = { it.id }) { folder ->
+            FilterChip(
+                selected = activeFolder == folder.id,
+                onClick = { onSelect(if (activeFolder == folder.id) null else folder.id) },
+                label = { Text(folder.name) },
+                leadingIcon = {
+                    Icon(Icons.Filled.Folder, contentDescription = null, modifier = Modifier.size(16.dp))
+                }
+            )
+        }
+        item(key = "new") {
+            AssistChip(
+                onClick = onNewFolder,
+                label = { Text("New folder") },
+                leadingIcon = {
+                    Icon(
+                        Icons.Filled.CreateNewFolder,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
+            )
+        }
+    }
+}
+
+/**
+ * Move the selected scans into a folder, or make a new folder and put them straight in it.
+ * With nothing selected it simply creates a folder.
+ */
+@Composable
+private fun MoveToFolderDialog(
+    folders: List<com.pocketscan.app.data.db.FolderEntity>,
+    selectionCount: Int,
+    onDismiss: () -> Unit,
+    onPick: (folderId: String?) -> Unit,
+    onCreate: (name: String) -> Unit
+) {
+    var name by remember { mutableStateOf("") }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Text(
+                if (selectionCount > 0) {
+                    "Move $selectionCount scan(s) to"
+                } else {
+                    "New folder"
+                }
+            )
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                if (selectionCount > 0) {
+                    TextButton(onClick = { onPick(null) }, modifier = Modifier.fillMaxWidth()) {
+                        Text("No folder (unfiled)")
+                    }
+                    folders.forEach { folder ->
+                        TextButton(
+                            onClick = { onPick(folder.id) },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Icon(Icons.Filled.Folder, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text(folder.name, modifier = Modifier.weight(1f))
+                        }
+                    }
+                }
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it },
+                    label = { Text("New folder name") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = { if (name.isNotBlank()) onCreate(name.trim()) },
+                enabled = name.isNotBlank()
+            ) {
+                Text(if (selectionCount > 0) "Create and move" else "Create")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Cancel") }
+        }
+    )
+}

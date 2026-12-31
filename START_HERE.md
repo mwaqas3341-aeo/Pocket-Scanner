@@ -243,6 +243,19 @@ The bottom of the screen has **Home · Tools · Profile**. Nothing is hidden beh
 
 **Tap a file to open it.** The pages download and appear full screen — swipe left and right through them. Nothing is decided blind: from that view you can **Rename**, **Restore** (put any scan this phone is missing back) or **Delete**, having seen what is inside. Close with the × at the top right.
 
+## Deleting, folders and reading
+
+**Nothing is deleted straight away any more.** Delete a scan and it goes to the **Trash** (Home → ⋮ → Trash), with an **Undo** button in the snackbar for a few seconds. Trash keeps everything for 30 days; from there you can **Restore** or **Delete for good**, and the bin icon in the top bar empties it. Backups already uploaded stay in Drive — the trash only affects this phone.
+
+**Folders.** Under the scan list there is a strip of folders: **All**, then each folder, then **New folder**. Tap a folder to see only its scans. To file scans, long-press to select them and tap the folder-with-arrow icon in the top bar — or create a folder from that same dialog and put the selected scans straight into it. Deleting a folder never deletes the scans inside it; they simply become unfiled.
+
+**Folders appear in Google Drive too.** The first time a folder is backed up, PocketScan creates a folder with the same name inside the visible **PocketScan** folder in your Drive, and every scan you file there is uploaded into it (or moved into it if you re-file it later). Unfiled scans keep using the hidden app-data area as before. The Drive tab lists both, so nothing disappears when you file it.
+
+**Reading instead of editing.** Tap a page in a document and choose **View full screen**: swipe through the pages, pinch to zoom, double-tap to zoom back out. The pencil in the top bar takes you to the crop editor if you actually want to change something.
+
+**Reordering.** Document → ⋮ → **Reorder pages**: hold a page and drag it; the list reorders live, and **Save order** makes it permanent. Nothing is written until you save, so Cancel is always safe.
+
+
 The little pictures are built once and then cached, so the first visit to the Drive tab may fill in for a few seconds while later visits are instant.
 
 **Profile** shows **which Gmail account** the backups go to (the address, exactly as Google reports it), when the last backup ran, how many scans and pages you have, the space they use, and two extras:

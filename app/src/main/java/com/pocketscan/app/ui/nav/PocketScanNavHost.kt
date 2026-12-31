@@ -39,6 +39,8 @@ import com.pocketscan.app.ui.drive.DriveFilesScreen
 import com.pocketscan.app.ui.profile.NamingScreen
 import com.pocketscan.app.ui.currentContainer
 import com.pocketscan.app.ui.document.DocumentScreen
+import com.pocketscan.app.ui.document.PageViewerScreen
+import com.pocketscan.app.ui.library.TrashScreen
 import com.pocketscan.app.ui.library.LibraryScreen
 import com.pocketscan.app.ui.ocr.OcrScreen
 import com.pocketscan.app.ui.profile.ProfileScreen
@@ -69,6 +71,8 @@ object Routes {
     const val ANNOTATE = "annotate/{pageId}?tool={tool}&fat={fat}"
     const val PICK = "pick/{tool}"
     const val LOGO = "logo"
+    const val TRASH = "trash"
+    const val VIEWER = "viewer/{docId}?start={start}"
     const val BACKUP = "backup"
 
     fun capture(documentId: String? = null, batch: Boolean = true): String {
@@ -77,6 +81,15 @@ object Routes {
     }
 
     fun document(id: String): String = "document/$id"
+
+    fun trash(): String = TRASH
+
+    /**
+     * The reader, optionally starting on a page. The page *id* is handed over so the pager can
+     * open on it; unknown ids simply start at the first page.
+     */
+    fun viewer(documentId: String, pageId: String? = null): String =
+        "viewer/$documentId?start=${pageId.orEmpty()}"
 
     fun crop(pageId: String, documentId: String? = null, chain: Boolean = false): String =
         "crop/$pageId?docId=${documentId.orEmpty()}&chain=$chain"
@@ -199,7 +212,8 @@ fun PocketScanNavHost() {
                     onOpenTool = { tool -> openTool(tool) },
                     onOpenTools = { selectTab(HomeTab.TOOLS) },
                     onSelectTab = { tab -> selectTab(tab) },
-                    onImportPdf = { navController.navigate(Routes.PDF) }
+                    onImportPdf = { navController.navigate(Routes.PDF) },
+                    onOpenTrash = { navController.navigate(Routes.TRASH) }
                 )
             }
 
@@ -362,6 +376,33 @@ fun PocketScanNavHost() {
                     },
                     onOpenStamp = { pageId ->
                         navController.navigate(Routes.stamp(pageId, documentId))
+                    },
+                    onViewPage = { pageId -> navController.navigate(Routes.viewer(documentId, pageId)) }
+                )
+            }
+
+            composable(Routes.TRASH) {
+                TrashScreen(onBack = { navController.popBackStack() })
+            }
+
+            composable(
+                route = Routes.VIEWER,
+                arguments = listOf(
+                    navArgument("docId") { type = NavType.StringType },
+                    navArgument("start") {
+                        type = NavType.StringType
+                        defaultValue = ""
+                    }
+                )
+            ) { entry ->
+                val documentId = entry.arguments?.getString("docId").orEmpty()
+                val startPageId = entry.arguments?.getString("start").orEmpty()
+                PageViewerScreen(
+                    documentId = documentId,
+                    startPageId = startPageId,
+                    onBack = { navController.popBackStack() },
+                    onEditPage = { pageId ->
+                        navController.navigate(Routes.crop(pageId, documentId))
                     }
                 )
             }

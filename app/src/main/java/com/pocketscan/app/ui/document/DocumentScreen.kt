@@ -37,6 +37,8 @@ import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PhotoLibrary
+import androidx.compose.material.icons.filled.SwapVert
+import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.TextFields
 import androidx.compose.material.icons.filled.Share
@@ -57,6 +59,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -94,7 +97,9 @@ fun DocumentScreen(
     onEditPage: (String) -> Unit,
     onExtractText: () -> Unit,
     onAddFromCamera: () -> Unit,
-    onOpenStamp: (String) -> Unit = {}
+    onOpenStamp: (String) -> Unit = {},
+    /** Opens the plain reader (swipe + zoom) rather than the crop editor. */
+    onViewPage: (pageId: String) -> Unit = {}
 ) {
     val viewModel: DocumentViewModel = viewModel(
         key = "document-$documentId",
@@ -120,6 +125,7 @@ fun DocumentScreen(
     var showDelete by remember { mutableStateOf(false) }
     var menuOpen by remember { mutableStateOf(false) }
     var showStampPages by remember { mutableStateOf(false) }
+    var showReorder by remember { mutableStateOf(false) }
     // Which export is waiting for the Good / Best / Excellent answer.
     var pendingExport by remember { mutableStateOf<PendingExport?>(null) }
     // Android 9 and older need WRITE_EXTERNAL_STORAGE before the gallery insert.
@@ -229,6 +235,14 @@ fun DocumentScreen(
                                 onClick = {
                                     menuOpen = false
                                     pendingExport = PendingExport.GALLERY
+                                }
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Reorder pages") },
+                                leadingIcon = { Icon(Icons.Filled.SwapVert, contentDescription = null) },
+                                onClick = {
+                                    menuOpen = false
+                                    showReorder = true
                                 }
                             )
                             DropdownMenuItem(
@@ -347,6 +361,7 @@ fun DocumentScreen(
                             canMoveUp = index > 0,
                             canMoveDown = index < pages.lastIndex,
                             onEdit = { onEditPage(page.id) },
+                            onView = { onViewPage(page.id) },
                             onMoveUp = { viewModel.movePage(page.id, -1) },
                             onMoveDown = { viewModel.movePage(page.id, 1) },
                             onDelete = { viewModel.deletePage(page.id) }
@@ -369,6 +384,20 @@ fun DocumentScreen(
                     }
                 }
             }
+        }
+    }
+
+    if (showReorder) {
+        ModalBottomSheet(onDismissRequest = { showReorder = false }) {
+            ReorderSheet(
+                pages = pages,
+                onDismiss = { showReorder = false },
+                onConfirm = { orderedIds ->
+                    viewModel.reorder(orderedIds)
+                    showReorder = false
+                    scope.launch { snackbarHostState.showSnackbar("Page order saved") }
+                }
+            )
         }
     }
 
@@ -482,6 +511,7 @@ private fun PageCard(
     canMoveUp: Boolean,
     canMoveDown: Boolean,
     onEdit: () -> Unit,
+    onView: () -> Unit,
     onMoveUp: () -> Unit,
     onMoveDown: () -> Unit,
     onDelete: () -> Unit
@@ -553,6 +583,14 @@ private fun PageCard(
                     )
                 }
                 DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                    DropdownMenuItem(
+                        text = { Text("View full screen") },
+                        leadingIcon = { Icon(Icons.Filled.Visibility, contentDescription = null) },
+                        onClick = {
+                            menuOpen = false
+                            onView()
+                        }
+                    )
                     DropdownMenuItem(
                         text = { Text("Crop & filter") },
                         leadingIcon = { Icon(Icons.Filled.Edit, contentDescription = null) },

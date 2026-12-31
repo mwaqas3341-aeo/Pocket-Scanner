@@ -17,7 +17,30 @@ data class DocumentEntity(
     /** Absolute path to a small preview jpg used in the library list. */
     val thumbnailPath: String? = null,
     /** Concatenated OCR text of every page — powers library search. */
-    val ocrText: String? = null
+    val ocrText: String? = null,
+    /** Which folder it sits in, null = unfiled. */
+    val folderId: String? = null,
+    /**
+     * When it was moved to the trash. Null means it is a live document.
+     *
+     * Deleting is a two-step affair on purpose: the row and its files survive until the trash
+     * is emptied (or the row is deleted for good), so a mistaken tap is recoverable.
+     */
+    val deletedAt: Long? = null
+)
+
+/**
+ * A folder on the phone. Mirrored into Google Drive as a real Drive folder, which is why the
+ * Drive id is kept: it is created once, then reused.
+ */
+@Entity(tableName = "folders")
+data class FolderEntity(
+    @PrimaryKey val id: String,
+    val name: String,
+    val createdAt: Long,
+    val sortOrder: Int = 0,
+    /** Id of the matching folder in Google Drive, once it exists there. */
+    val driveFolderId: String? = null
 )
 
 @Entity(

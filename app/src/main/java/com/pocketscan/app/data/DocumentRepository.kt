@@ -3,6 +3,7 @@ package com.pocketscan.app.data
 import android.graphics.Bitmap
 import com.pocketscan.app.data.db.DocumentDao
 import com.pocketscan.app.data.db.DocumentEntity
+import com.pocketscan.app.data.db.FolderEntity
 import com.pocketscan.app.data.db.PageEntity
 import com.pocketscan.app.data.db.PageMatch
 import com.pocketscan.app.ocr.OcrEngine
@@ -52,7 +53,15 @@ class DocumentRepository(
     private val namer: NamePreferences
 ) {
 
-    fun documents(query: String): Flow<List<DocumentEntity>> = dao.observeDocuments(query)
+    fun documents(query: String, folderId: String? = null): Flow<List<DocumentEntity>> =
+        dao.observeDocuments(query, folderId)
+
+    /** Everything in the trash, newest deletion first. */
+    fun trash(): Flow<List<DocumentEntity>> = dao.observeTrash()
+
+    fun trashCount(): Flow<Int> = dao.observeTrashCount()
+
+    fun folders(): Flow<List<FolderEntity>> = dao.observeFolders()
 
     /** Page-level search hits: every JPG is individually searchable. */
     fun pageMatches(query: String): Flow<List<PageMatch>> = dao.observePageMatches(query)
@@ -209,10 +218,96 @@ class DocumentRepository(
         dao.rename(id, name.trim(), System.currentTimeMillis())
     }
 
+    /**
+     * Moves a scan to the trash. Nothing is erased yet — the row and its files stay on the
+     * phone so [restoreDocument] can bring it back, and the library (and search, and the
+     * Tools page picker) stop showing it immediately.
+     */
+    suspend fun trashDocument(id: String): Long = withContext(Dispatchers.IO) {
+        val now = System.currentTimeMillis()
+        dao.trash(id, now)
+        now
+    }
+
+    suspend fun restoreDocument(id: String) = withContext(Dispatchers.IO) {
+        dao.restore(id)
+        refreshMeta(id)
+    }
+
+    /** Really deletes a scan — files included. Used from the trash, never from the library. */
     suspend fun deleteDocument(id: String) = withContext(Dispatchers.IO) {
         dao.deleteDocument(id) // cascade removes pages
         imageStore.deleteDocument(id)
     }
+
+    suspend fun emptyTrash(): Int = withContext(Dispatchers.IO) {
+        val doomed = dao.getTrash()
+        dao.purgeTrash()
+        doomed.forEach { imageStore.deleteDocument(it.id) }
+        doomed.size
+    }
+
+    /** Deletes anything that has been in the trash for longer than [days] days. */
+    suspend fun purgeOldTrash(days: Int = 30): Int = withContext(Dispatchers.IO) {
+        val cutoff = System.currentTimeMillis() - days * 24L * 60L * 60L * 1000L
+        val doomed = dao.getTrash().filter { (it.deletedAt ?: 0L) < cutoff }
+        doomed.forEach { deleteDocument(it.id) }
+        doomed.size
+    }
+
+    // ------------------------------------------------------------------ folders
+
+    suspend fun createFolder(name: String): FolderEntity = withContext(Dispatchers.IO) {
+        val clean = name.trim().ifBlank { "Folder" }
+        val folder = FolderEntity(
+            id = UUID.randomUUID().toString(),
+            name = clean.take(48),
+            createdAt = System.currentTimeMillis(),
+            sortOrder = (dao.getFolders().maxOfOrNull { it.sortOrder } ?: 0) + 1
+        )
+        dao.upsertFolder(folder)
+        folder
+    }
+
+    suspend fun renameFolder(id: String, name: String) = withContext(Dispatchers.IO) {
+        dao.renameFolder(id, name.trim().ifBlank { "Folder" }.take(48))
+    }
+
+    /** Removes a folder; its scans are kept and left unfiled, never deleted. */
+    suspend fun deleteFolder(id: String) = withContext(Dispatchers.IO) {
+        dao.clearFolder(id)
+        dao.deleteFolder(id)
+    }
+
+    suspend fun moveToFolder(documentIds: List<String>, folderId: String?) =
+        withContext(Dispatchers.IO) {
+            documentIds.forEach { dao.setDocumentFolder(it, folderId) }
+        }
+
+    suspend fun getFolder(id: String): FolderEntity? = withContext(Dispatchers.IO) {
+        dao.getFolder(id)
+    }
+
+    suspend fun getFolders(): List<FolderEntity> = withContext(Dispatchers.IO) { dao.getFolders() }
+
+    suspend fun markFolderSynced(id: String, driveFolderId: String?) =
+        withContext(Dispatchers.IO) { dao.setFolderDriveId(id, driveFolderId) }
+
+    /** Writes a whole new page order in one go — what a drag-and-drop ends with. */
+    suspend fun reorderPages(documentId: String, orderedIds: List<String>) =
+        withContext(Dispatchers.IO) {
+            val known = dao.getPages(documentId).map { it.id }.toSet()
+            var position = 0
+            orderedIds.forEach { pageId ->
+                if (pageId in known) {
+                    dao.setPosition(pageId, position)
+                    position++
+                }
+            }
+            reindex(documentId)
+            refreshMeta(documentId)
+            refreshDocumentText(documentId)
+        }
 
     suspend fun deletePage(pageId: String) = withContext(Dispatchers.IO) {
         val page = dao.getPage(pageId) ?: return@withContext

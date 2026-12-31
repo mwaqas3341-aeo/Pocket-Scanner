@@ -94,7 +94,10 @@ class DriveBackupManager(
         val first = api.list()
         if (first != null) {
             currentMode = api.mode
-            return first
+            // Scans filed in a phone folder are stored in the matching Drive folder, so the
+            // tab has to look there too — otherwise filing a scan would make it disappear.
+            val mirror = runCatching { api.listVisibleTree() }.getOrDefault(emptyList())
+            return (first + mirror).distinctBy { it.id }
         }
 
         // Hidden folder refused (or unavailable on this account) — try the visible one.
@@ -382,6 +385,45 @@ class DriveBackupManager(
         )
     }.getOrNull()
 
+    // ------------------------------------------------------------------ folders
+
+    data class FolderSyncResult(val created: Int, val error: String? = null)
+
+    /**
+     * Makes sure every folder on the phone exists as a folder in Drive.
+     *
+     * Runs before a backup and whenever a folder is created, so the Drive side never lags far
+     * behind the phone. Each folder's Drive id is stored, so a second run is a no-op.
+     */
+    suspend fun syncFolders(onProgress: (String) -> Unit = {}): FolderSyncResult {
+        val folders = repository.getFolders()
+        if (folders.isEmpty()) return FolderSyncResult(0)
+
+        val pending = folders.filter { it.driveFolderId.isNullOrBlank() }
+        if (pending.isEmpty()) return FolderSyncResult(0)
+
+        onProgress("Creating folders in Drive…")
+        var created = 0
+        for (folder in pending) {
+            val id = api.createVisibleFolder(folder.name)
+            if (id != null) {
+                repository.markFolderSynced(folder.id, id)
+                created++
+            }
+        }
+        return FolderSyncResult(created, if (created == 0) api.lastError else null)
+    }
+
+    /** The Drive folder for a phone folder, created on the spot the first time it is needed. */
+    private suspend fun driveFolderFor(document: DocumentEntity): String? {
+        val folderId = document.folderId ?: return null
+        val folder = repository.getFolder(folderId) ?: return null
+        folder.driveFolderId?.takeIf { it.isNotBlank() }?.let { return it }
+        val created = api.createVisibleFolder(folder.name) ?: return null
+        repository.markFolderSynced(folder.id, created)
+        return created
+    }
+
     // ------------------------------------------------------------------ backup
 
     suspend fun backup(onProgress: (String) -> Unit = {}): BackupResult {
@@ -389,6 +431,7 @@ class DriveBackupManager(
         if (local.isEmpty()) return BackupResult(0, 0, 0, 0)
 
         onProgress("Checking what is already in Drive…")
+        runCatching { syncFolders(onProgress) }
         val remoteFiles = listFiles() ?: return BackupResult(
             uploaded = 0,
             skipped = 0,
@@ -425,11 +468,21 @@ class DriveBackupManager(
             }
 
             val fileName = archiveName(document.id)
+            // A scan that sits in a phone folder is filed in the matching Drive folder, so the
+            // folder structure the user built on the phone is the one they see in Drive.
+            val parentFolderId = runCatching { driveFolderFor(document) }.getOrNull()
             val uploadedFile = if (entry?.fileId.isNullOrBlank()) {
-                api.uploadNew(fileName, ZIP_MIME, zip)
+                api.uploadNewInto(fileName, ZIP_MIME, zip, parentFolderId)
             } else {
                 val updated = api.update(entry.fileId, ZIP_MIME, zip)
-                if (updated) DriveFile(entry.fileId, fileName, 0L, zip.length()) else null
+                if (updated) {
+                    if (parentFolderId != null) {
+                        runCatching { api.moveTo(entry.fileId, parentFolderId) }
+                    }
+                    DriveFile(entry.fileId, fileName, 0L, zip.length())
+                } else {
+                    null
+                }
             }
             zip.delete()
 

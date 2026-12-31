@@ -12,7 +12,16 @@ import java.net.URL
 data class DriveAccount(val email: String, val displayName: String)
 
 /** One file in the backup area. */
-data class DriveFile(val id: String, val name: String, val modifiedTime: Long, val size: Long)
+data class DriveFile(
+    val id: String,
+    val name: String,
+    val modifiedTime: Long,
+    val size: Long,
+    /** Empty for files; the folder mime type for folders. */
+    val mimeType: String = "",
+    /** Name of the folder it sits in, when it was found inside the visible mirror. */
+    val folderName: String? = null
+)
 
 /**
  * Where the backups live.
@@ -34,6 +43,9 @@ enum class DriveMode { APPDATA, FOLDER }
  * phone is offline must never look like a crash.
  */
 class DriveApi(private val tokenProvider: () -> String?) {
+
+    /** Google's mime type for a folder, used when mirroring the phone's folders. */
+    private val FOLDER_MIME: String = "application/vnd.google-apps.folder"
 
     /** Tried first; [DriveBackupManager] falls back to [DriveMode.FOLDER] when it is refused. */
     var mode: DriveMode = DriveMode.APPDATA
@@ -85,12 +97,29 @@ class DriveApi(private val tokenProvider: () -> String?) {
         }
     }.getOrNull()
 
-    /** Creates a file in the app-data folder. */
+    /** Creates a file in the app-data folder (or the visible PocketScan folder in fallback mode). */
     fun uploadNew(name: String, mimeType: String, file: File): DriveFile? = runCatching {
         val parent = when (mode) {
             DriveMode.APPDATA -> "appDataFolder"
             DriveMode.FOLDER -> folderId ?: ensureFolder() ?: return@runCatching null
         }
+        uploadTo(name, mimeType, file, parent)
+    }.getOrNull()
+
+    /**
+     * Creates a file inside a specific folder — used to file a scan in the Drive folder that
+     * mirrors the folder it sits in on the phone.
+     */
+    fun uploadNewInto(name: String, mimeType: String, file: File, parentId: String?): DriveFile? =
+        if (parentId.isNullOrBlank()) uploadNew(name, mimeType, file)
+        else runCatching { uploadTo(name, mimeType, file, parentId) }.getOrNull()
+
+    private fun uploadTo(
+        name: String,
+        mimeType: String,
+        file: File,
+        parent: String
+    ): DriveFile? = runCatching {
         val metadata = JSONObject().apply {
             put("name", name)
             put("parents", JSONArray().put(parent))
@@ -193,6 +222,104 @@ class DriveApi(private val tokenProvider: () -> String?) {
                 ?.also { folderId = it }
         }.getOrNull()
     }
+
+    /** Lists the children of one folder (folders included, so the tree can be walked). */
+    private fun listChildren(parentId: String): List<DriveFile>? = runCatching {
+        val query = java.net.URLEncoder.encode(
+            "'$parentId' in parents and trashed=false",
+            "UTF-8"
+        )
+        val body = request(
+            "$BASE/files?pageSize=1000&fields=files(id,name,modifiedTime,size,mimeType)&q=$query",
+            "GET"
+        ) ?: return@runCatching null
+        val files = JSONObject(body).optJSONArray("files") ?: return@runCatching emptyList()
+        (0 until files.length()).mapNotNull { index ->
+            val json = files.optJSONObject(index) ?: return@mapNotNull null
+            DriveFile(
+                id = json.optString("id"),
+                name = json.optString("name"),
+                modifiedTime = 0L,
+                size = json.optString("size").toLongOrNull() ?: 0L,
+                mimeType = json.optString("mimeType")
+            )
+        }
+    }.getOrNull()
+
+    private fun escapeName(name: String): String = name.replace("'", "\\'")
+
+    /**
+     * Finds (or creates) a folder called [name] inside [parentId].
+     *
+     * This is what makes the phone's folders appear in Drive as folders: the first sync of a
+     * folder creates it, and the id is remembered so it is never duplicated.
+     */
+    fun ensureSubFolder(parentId: String, name: String): String? = runCatching {
+        val wanted = name.trim().ifBlank { "Folder" }
+        val query = java.net.URLEncoder.encode(
+            "mimeType='$FOLDER_MIME' and name='${escapeName(wanted)}' " +
+                "and '$parentId' in parents and trashed=false",
+            "UTF-8"
+        )
+        val existing = request(
+            "$BASE/files?fields=files(id,name)&pageSize=10&q=$query",
+            "GET"
+        )?.let { JSONObject(it).optJSONArray("files") }
+        existing?.optJSONObject(0)?.optString("id")?.takeIf { it.isNotBlank() }?.let {
+            return@runCatching it
+        }
+
+        val metadata = JSONObject().apply {
+            put("name", wanted)
+            put("mimeType", FOLDER_MIME)
+            put("parents", JSONArray().put(parentId))
+        }.toString()
+        val created = request(
+            url = "$BASE/files?fields=id",
+            method = "POST",
+            contentType = "application/json",
+            body = metadata.toByteArray()
+        )
+        JSONObject(created ?: return@runCatching null).optString("id").takeIf { it.isNotBlank() }
+    }.getOrNull()
+
+    /** Creates a folder with this name at the top of the visible PocketScan folder. */
+    fun createVisibleFolder(name: String): String? =
+        ensureFolder()?.let { root -> ensureSubFolder(root, name) }
+
+    /**
+     * Every file inside the visible PocketScan folder and one level of folders below it —
+     * the mirror of the phone's folders. Empty when the app is using the hidden app-data area
+     * and nothing has ever been filed.
+     */
+    fun listVisibleTree(): List<DriveFile> = runCatching {
+        val root = ensureFolder() ?: return@runCatching emptyList()
+        val children = listChildren(root) ?: return@runCatching emptyList()
+        val out = ArrayList<DriveFile>()
+        children.forEach { child ->
+            if (child.mimeType == FOLDER_MIME) {
+                listChildren(child.id)?.forEach { file ->
+                    out += file.copy(folderName = child.name)
+                }
+            } else if (child.name.startsWith("scan-")) {
+                out += child
+            }
+        }
+        out
+    }.getOrDefault(emptyList())
+
+    /** Moves a file into [parentId], which is what "changed folder on the phone" becomes. */
+    fun moveTo(id: String, parentId: String): Boolean = runCatching {
+        val current = request("$BASE/files/$id?fields=parents", "GET")
+            ?.let { JSONObject(it).optJSONArray("parents") }
+            ?.let { parents -> (0 until parents.length()).map { parents.optString(it) } }
+            .orEmpty()
+        val remove = current.joinToString(",")
+        val url = "$BASE/files/$id?addParents=$parentId" +
+            (if (remove.isNotBlank()) "&removeParents=$remove" else "") +
+            "&fields=id,parents"
+        request(url, "PATCH", "application/json", "{}".toByteArray()) != null
+    }.getOrElse { false }
 
     /**
      * A short, paste-able check of the whole chain: does the token carry the Drive app-data

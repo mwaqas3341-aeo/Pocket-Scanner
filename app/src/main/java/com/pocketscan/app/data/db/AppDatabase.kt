@@ -8,8 +8,8 @@ import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 
 @Database(
-    entities = [DocumentEntity::class, PageEntity::class],
-    version = 3,
+    entities = [DocumentEntity::class, PageEntity::class, FolderEntity::class],
+    version = 4,
     exportSchema = true
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -53,6 +53,33 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * v4 adds the trash (`documents.deletedAt`), folders (`folders` + `documents.folderId`).
+         * Both columns are nullable and added without a default, which is exactly how Room
+         * describes them, so an upgraded database validates against a fresh one.
+         */
+        private val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                runCatching {
+                    db.execSQL("ALTER TABLE documents ADD COLUMN folderId TEXT")
+                }
+                runCatching {
+                    db.execSQL("ALTER TABLE documents ADD COLUMN deletedAt INTEGER")
+                }
+                runCatching {
+                    db.execSQL(
+                        "CREATE TABLE IF NOT EXISTS folders (" +
+                            "id TEXT NOT NULL, " +
+                            "name TEXT NOT NULL, " +
+                            "createdAt INTEGER NOT NULL, " +
+                            "sortOrder INTEGER NOT NULL, " +
+                            "driveFolderId TEXT, " +
+                            "PRIMARY KEY(id))"
+                    )
+                }
+            }
+        }
+
         @Volatile
         private var instance: AppDatabase? = null
 
@@ -63,7 +90,7 @@ abstract class AppDatabase : RoomDatabase() {
                     AppDatabase::class.java,
                     "pocketscan.db"
                 )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
                     .fallbackToDestructiveMigration()
                     .build()
                     .also { instance = it }

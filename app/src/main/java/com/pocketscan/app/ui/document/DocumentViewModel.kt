@@ -58,6 +58,11 @@ class DocumentViewModel(
         viewModelScope.launch { repository.deletePage(pageId) }
     }
 
+    /** Writes the order that came out of the drag sheet. */
+    fun reorder(orderedIds: List<String>) {
+        viewModelScope.launch { repository.reorderPages(documentId, orderedIds) }
+    }
+
     fun movePage(pageId: String, direction: Int) {
         viewModelScope.launch { repository.movePage(pageId, direction) }
     }
