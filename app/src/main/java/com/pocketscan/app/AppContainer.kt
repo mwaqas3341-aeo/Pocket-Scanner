@@ -24,6 +24,16 @@ class AppContainer(val context: Context) {
 
     private val appContext: Context = context.applicationContext
 
+    /**
+     * Work that must survive the screen that started it — OCR prefetching, for example, has to
+     * keep going while the crop editor is closing.
+     */
+    val appScope: kotlinx.coroutines.CoroutineScope by lazy {
+        kotlinx.coroutines.CoroutineScope(
+            kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Default
+        )
+    }
+
     val processor: DocumentProcessor by lazy { DocumentProcessor() }
     val imageStore: ImageStore by lazy { ImageStore(appContext) }
     val pdfExporter: PdfExporter by lazy { PdfExporter(appContext) }

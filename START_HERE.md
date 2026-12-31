@@ -261,6 +261,10 @@ The bottom of the screen has **Home · Tools · Profile**. Nothing is hidden beh
 
 **Speed.** Saving a crop now works from a 2600-pixel decode of the original rather than the whole 12-megapixel frame, which is 3–5× less work for the same print quality at A4/300 dpi, and Drive row pictures download two at a time.
 
+**Welcome card.** The first time the app opens, Home shows three lines explaining scanning, Tools and Drive. Press **Got it** and it never comes back.
+
+**Faster exports.** Every time you save a crop, the page's text is recognised in the background while you carry on cropping. By the time you share a searchable PDF, most pages are already done, so the export finishes almost instantly.
+
 **The live border guide.** In the camera, tap the frame icon in the top bar: PocketScan looks for the sheet of paper in front of you and draws its outline on the screen, following the page as you move. It updates a few times a second on purpose — a smooth box would drain the battery, and you only need to know the corners are inside it. Turning it on pauses auto-shutter, because both need the same camera stream.
 
 **ID cards.** Tools → **ID card**: scan the front and the back (as two pages), then pick the scan, tap the front, tap the back and press **Create the card page**. You get one A4 page with both sides centred, in true card proportions with a thin frame — ready to print or send.

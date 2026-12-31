@@ -5,6 +5,8 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.pocketscan.app.data.DocumentRepository
 import com.pocketscan.app.logo.AutoLogo
+import com.pocketscan.app.ocr.OcrEngine
+import kotlinx.coroutines.CoroutineScope
 import com.pocketscan.app.scan.Adjustments
 import com.pocketscan.app.scan.DocumentProcessor
 import com.pocketscan.app.scan.NormQuad
@@ -46,7 +48,10 @@ class CropFilterViewModel(
      */
     private val chainNextPage: Boolean = false,
     /** When the user turned on automatic logos, every finished page gets it here. */
-    private val autoLogo: AutoLogo? = null
+    private val autoLogo: AutoLogo? = null,
+    /** App-wide scope + engine, used to recognise the page's text after it is saved. */
+    private val backgroundScope: CoroutineScope? = null,
+    private val ocrEngine: OcrEngine? = null
 ) : ViewModel() {
 
     data class UiState(
@@ -255,6 +260,14 @@ class CropFilterViewModel(
                 // The page image is final now; an automatic logo goes on before anyone sees it.
                 // Failures are swallowed on purpose — scanning must never stop for a logo.
                 runCatching { autoLogo?.applyToPage(pageId) }
+
+                // Recognise the text now, in the background, so sharing a searchable PDF later
+                // does not have to wait for the OCR of every page.
+                if (backgroundScope != null && ocrEngine != null) {
+                    backgroundScope.launch {
+                        runCatching { repository.prefetchOcr(pageId, ocrEngine) }
+                    }
+                }
 
                 val next = if (chainNextPage) {
                     documentId?.let { repository.nextUneditedPageId(it, position) }

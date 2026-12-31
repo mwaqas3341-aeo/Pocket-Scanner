@@ -91,7 +91,9 @@ fun CropFilterScreen(
                 initialFilterId = initialFilterId,
                 documentId = documentId,
                 chainNextPage = chainNextPage,
-                autoLogo = container.autoLogo
+                autoLogo = container.autoLogo,
+                backgroundScope = container.appScope,
+                ocrEngine = container.ocrEngine
             )
         }
     )

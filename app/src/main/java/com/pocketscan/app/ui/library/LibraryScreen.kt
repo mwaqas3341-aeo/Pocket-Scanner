@@ -144,6 +144,12 @@ fun LibraryScreen(
     var showMoveToFolder by remember { mutableStateOf(false) }
 
     val snackbarHostState = remember { SnackbarHostState() }
+    val appContext = androidx.compose.ui.platform.LocalContext.current
+    // Shown once, ever: a first-run card that explains the app in three lines.
+    val introPrefs = remember {
+        appContext.getSharedPreferences("pocketscan_onboarding", android.content.Context.MODE_PRIVATE)
+    }
+    var showIntro by remember { mutableStateOf(!introPrefs.getBoolean("seen", false)) }
 
     val galleryLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickMultipleVisualMedia(30)
@@ -434,6 +440,17 @@ fun LibraryScreen(
                             onImport = { showSourceSheet = true },
                             onOpenTools = onOpenTools,
                             onOpenTool = onOpenTool
+                        )
+                    }
+                }
+
+                if (!searchActive && showIntro) {
+                    item(key = "intro") {
+                        IntroCard(
+                            onDismiss = {
+                                showIntro = false
+                                introPrefs.edit().putBoolean("seen", true).apply()
+                            }
                         )
                     }
                 }
@@ -1026,4 +1043,37 @@ private fun MoveToFolderDialog(
             TextButton(onClick = onDismiss) { Text("Cancel") }
         }
     )
+}
+
+/** Three lines that explain PocketScan the first time it is opened. Dismissed for good. */
+@Composable
+private fun IntroCard(onDismiss: () -> Unit) {
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.secondaryContainer,
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(Modifier.padding(14.dp)) {
+            Text(
+                text = "Welcome \u2014 three things to know",
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold
+            )
+            Spacer(Modifier.height(6.dp))
+            listOf(
+                "Scan or import a page, then drag its corners and pick a filter.",
+                "Everything else lives in Tools \u2014 text, stamps, your logo, page numbers.",
+                "Profile \u2192 Google Drive keeps a copy, and your folders appear there too."
+            ).forEach { line ->
+                Row(Modifier.padding(vertical = 2.dp)) {
+                    Text("\u2022 ", style = MaterialTheme.typography.bodySmall)
+                    Text(line, style = MaterialTheme.typography.bodySmall)
+                }
+            }
+            Spacer(Modifier.height(4.dp))
+            TextButton(onClick = onDismiss, modifier = Modifier.align(Alignment.End)) {
+                Text("Got it")
+            }
+        }
+    }
 }

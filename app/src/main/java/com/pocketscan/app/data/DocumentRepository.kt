@@ -668,6 +668,23 @@ class DocumentRepository(
      * Exports a **searchable PDF**: the page image plus an invisible text layer
      * built from the OCR word boxes.
      */
+    /**
+     * Recognises one page now and caches the text, so a later "share searchable PDF" has
+     * nothing left to do. Called in the background right after a crop is saved.
+     */
+    suspend fun prefetchOcr(pageId: String, engine: OcrEngine): Boolean =
+        withContext(Dispatchers.Default) {
+            val page = dao.getPage(pageId) ?: return@withContext false
+            if (page.hasFreshOcr) return@withContext true
+            val bitmap = imageStore.loadBitmap(
+                page.displayPath,
+                DocumentProcessor.MAX_OUTPUT_DIMENSION
+            ) ?: return@withContext false
+            val ok = runCatching { ensurePageOcr(page, bitmap, engine) }.isSuccess
+            if (ok) refreshDocumentText(page.documentId)
+            ok
+        }
+
     suspend fun exportSearchablePdf(
         documentId: String,
         engine: OcrEngine,
