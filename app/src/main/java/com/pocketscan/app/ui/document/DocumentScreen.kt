@@ -31,7 +31,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.NoteAdd
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
@@ -362,6 +364,8 @@ fun DocumentScreen(
                             canMoveDown = index < pages.lastIndex,
                             onEdit = { onEditPage(page.id) },
                             onView = { onViewPage(page.id) },
+                            onInsertBlank = { viewModel.insertBlankAfter(page.id) },
+                            onDuplicate = { viewModel.duplicatePage(page.id) },
                             onMoveUp = { viewModel.movePage(page.id, -1) },
                             onMoveDown = { viewModel.movePage(page.id, 1) },
                             onDelete = { viewModel.deletePage(page.id) }
@@ -512,6 +516,8 @@ private fun PageCard(
     canMoveDown: Boolean,
     onEdit: () -> Unit,
     onView: () -> Unit,
+    onInsertBlank: () -> Unit,
+    onDuplicate: () -> Unit,
     onMoveUp: () -> Unit,
     onMoveDown: () -> Unit,
     onDelete: () -> Unit
@@ -597,6 +603,22 @@ private fun PageCard(
                         onClick = {
                             menuOpen = false
                             onEdit()
+                        }
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Insert blank page after") },
+                        leadingIcon = { Icon(Icons.Filled.NoteAdd, contentDescription = null) },
+                        onClick = {
+                            menuOpen = false
+                            onInsertBlank()
+                        }
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Duplicate page") },
+                        leadingIcon = { Icon(Icons.Filled.ContentCopy, contentDescription = null) },
+                        onClick = {
+                            menuOpen = false
+                            onDuplicate()
                         }
                     )
                     DropdownMenuItem(

@@ -255,6 +255,12 @@ The bottom of the screen has **Home · Tools · Profile**. Nothing is hidden beh
 
 **Reordering.** Document → ⋮ → **Reorder pages**: hold a page and drag it; the list reorders live, and **Save order** makes it permanent. Nothing is written until you save, so Cancel is always safe.
 
+**Numbering and splitting.** Tools → **Page numbers** writes "Page 1 of 7" (or "1 / 7", or with today's date) into the footer of every page of a scan — choose left, centre or right, the size, and bold; a small page preview shows exactly where it will sit. Tools → **Extract pages** does the opposite of importing: tick the pages you want in a 3-up grid and they become a new scan, with a switch for "move them out of the original" if you would rather not keep a copy.
+
+**Page housekeeping.** Each page's ⋮ menu now has **Insert blank page after** (sized like its neighbours, so a double-sided form lines up) and **Duplicate page** (the same image and crop settings under a new id).
+
+**Speed.** Saving a crop now works from a 2600-pixel decode of the original rather than the whole 12-megapixel frame, which is 3–5× less work for the same print quality at A4/300 dpi, and Drive row pictures download two at a time.
+
 
 The little pictures are built once and then cached, so the first visit to the Drive tab may fill in for a few seconds while later visits are instant.
 

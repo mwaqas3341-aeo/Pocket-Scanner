@@ -5,6 +5,8 @@ import androidx.lifecycle.viewModelScope
 import com.pocketscan.app.backup.DriveAuth
 import com.pocketscan.app.backup.DriveBackupManager
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -93,17 +95,28 @@ class DriveFilesViewModel(
      * Builds one small preview per file, one at a time, in the background — the list appears
      * immediately and the pictures fill in. Cached on disk, so the second visit is instant.
      */
+    /**
+     * Fills in the row pictures two at a time.
+     *
+     * Sequential was slow enough to watch (each thumbnail is a download); unbounded would open
+     * a dozen connections to Google at once. Two keeps the list filling visibly fast without
+     * tripping over the network.
+     */
     private fun startThumbnails(items: List<DriveBackupManager.RemoteBackup>) {
         thumbnailJob?.cancel()
         thumbnailJob = viewModelScope.launch {
-            for (item in items) {
-                if (_state.value.thumbnails.containsKey(item.documentId)) continue
-                val file = withContext(Dispatchers.IO) {
-                    runCatching { backup.thumbnailFor(item) }.getOrNull()
-                } ?: continue
-                _state.update {
-                    it.copy(thumbnails = it.thumbnails + (item.documentId to file.absolutePath))
-                }
+            val todo = items.filter { !_state.value.thumbnails.containsKey(it.documentId) }
+            todo.chunked(2).forEach { pair ->
+                pair.map { item ->
+                    async(Dispatchers.IO) {
+                        val file = runCatching { backup.thumbnailFor(item) }.getOrNull()
+                        if (file != null) {
+                            _state.update {
+                                it.copy(thumbnails = it.thumbnails + (item.documentId to file.absolutePath))
+                            }
+                        }
+                    }
+                }.awaitAll()
             }
         }
     }

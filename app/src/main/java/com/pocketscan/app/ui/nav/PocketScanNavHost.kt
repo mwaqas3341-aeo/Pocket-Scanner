@@ -45,7 +45,10 @@ import com.pocketscan.app.ui.library.LibraryScreen
 import com.pocketscan.app.ui.ocr.OcrScreen
 import com.pocketscan.app.ui.profile.ProfileScreen
 import com.pocketscan.app.ui.stamp.StampScreen
+import com.pocketscan.app.ui.tools.ExtractPagesScreen
 import com.pocketscan.app.ui.tools.LogoScreen
+import com.pocketscan.app.ui.tools.PageNumbersScreen
+import com.pocketscan.app.ui.tools.RecentTools
 import com.pocketscan.app.ui.tools.MergeScreen
 import com.pocketscan.app.ui.tools.PagePickerScreen
 import com.pocketscan.app.ui.tools.PdfImportScreen
@@ -72,6 +75,8 @@ object Routes {
     const val PICK = "pick/{tool}"
     const val LOGO = "logo"
     const val TRASH = "trash"
+    const val PAGE_NUMBERS = "page-numbers"
+    const val EXTRACT_PAGES = "extract-pages"
     const val VIEWER = "viewer/{docId}?start={start}"
     const val BACKUP = "backup"
 
@@ -181,12 +186,15 @@ fun PocketScanNavHost() {
 
     /** Opens whatever a Tools tile (or the Home strip) points at. */
     fun openTool(tool: ToolId) {
+        RecentTools.record(context, tool)
         when (tool) {
             ToolId.SIGNATURE, ToolId.STAMP,
             ToolId.TEXT, ToolId.ERASE,
             ToolId.WATERMARK, ToolId.REMOVE_WATERMARK -> navController.navigate(Routes.pick(tool))
 
             ToolId.LOGO -> navController.navigate(Routes.LOGO)
+            ToolId.PAGE_NUMBERS -> navController.navigate(Routes.PAGE_NUMBERS)
+            ToolId.EXTRACT_PAGES -> navController.navigate(Routes.EXTRACT_PAGES)
 
             ToolId.MERGE -> navController.navigate(Routes.MERGE)
             ToolId.EXTRACT_PDF -> navController.navigate(Routes.PDF)
@@ -378,6 +386,26 @@ fun PocketScanNavHost() {
                         navController.navigate(Routes.stamp(pageId, documentId))
                     },
                     onViewPage = { pageId -> navController.navigate(Routes.viewer(documentId, pageId)) }
+                )
+            }
+
+            composable(Routes.PAGE_NUMBERS) {
+                PageNumbersScreen(
+                    onBack = { navController.popBackStack() },
+                    onApplied = { documentId ->
+                        navController.popBackStack()
+                        navController.navigate(Routes.document(documentId))
+                    }
+                )
+            }
+
+            composable(Routes.EXTRACT_PAGES) {
+                ExtractPagesScreen(
+                    onBack = { navController.popBackStack() },
+                    onOpenDocument = { documentId ->
+                        navController.popBackStack()
+                        navController.navigate(Routes.document(documentId))
+                    }
                 )
             }
 

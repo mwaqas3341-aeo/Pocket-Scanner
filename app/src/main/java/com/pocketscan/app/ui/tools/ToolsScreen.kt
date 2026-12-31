@@ -68,17 +68,39 @@ fun ToolsScreen(
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 16.dp, vertical = 8.dp)
         ) {
+            val context = androidx.compose.ui.platform.LocalContext.current
+            val recent = androidx.compose.runtime.remember { RecentTools.read(context) }
+            if (recent.isNotEmpty()) {
+                Text(
+                    text = "Recent",
+                    style = MaterialTheme.typography.labelLarge,
+                    modifier = Modifier.padding(bottom = 8.dp)
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    recent.forEach { id ->
+                        Box(Modifier.weight(1f)) { ToolCard(id, onOpenTool) }
+                    }
+                    repeat(3 - recent.size) { Spacer(Modifier.weight(1f)) }
+                }
+                Spacer(Modifier.height(18.dp))
+            }
+
             ToolGroup(title = "Write on the page") {
                 ToolRow(ToolId.SIGNATURE, ToolId.STAMP, onOpenTool)
                 ToolRow(ToolId.TEXT, ToolId.WATERMARK, onOpenTool)
                 ToolRow(ToolId.ERASE, ToolId.REMOVE_WATERMARK, onOpenTool)
-                ToolRow(ToolId.LOGO, null, onOpenTool)
+                ToolRow(ToolId.LOGO, ToolId.PAGE_NUMBERS, onOpenTool)
+
             }
 
             Spacer(Modifier.height(18.dp))
 
             ToolGroup(title = "Rearrange files") {
                 ToolRow(ToolId.MERGE, ToolId.EXTRACT_PDF, onOpenTool)
+                ToolRow(ToolId.EXTRACT_PAGES, null, onOpenTool)
             }
 
             Spacer(Modifier.height(18.dp))

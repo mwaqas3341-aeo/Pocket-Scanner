@@ -58,6 +58,14 @@ class DocumentViewModel(
         viewModelScope.launch { repository.deletePage(pageId) }
     }
 
+    fun insertBlankAfter(pageId: String) {
+        viewModelScope.launch { repository.insertBlankPage(documentId, pageId) }
+    }
+
+    fun duplicatePage(pageId: String) {
+        viewModelScope.launch { repository.duplicatePage(pageId) }
+    }
+
     /** Writes the order that came out of the drag sheet. */
     fun reorder(orderedIds: List<String>) {
         viewModelScope.launch { repository.reorderPages(documentId, orderedIds) }

@@ -12,6 +12,8 @@ import com.pocketscan.app.ocr.OcrWordCodec
 import com.pocketscan.app.scan.DocumentProcessor
 import com.pocketscan.app.scan.ImageStore
 import com.pocketscan.app.scan.Adjustments
+import com.pocketscan.app.scan.AnnotationOp
+import com.pocketscan.app.scan.PageAnnotator
 import com.pocketscan.app.scan.NormQuad
 import com.pocketscan.app.scan.PdfExporter
 import com.pocketscan.app.scan.PdfPage
@@ -156,7 +158,10 @@ class DocumentRepository(
         adjustments: Adjustments = Adjustments.NONE
     ) = withContext(Dispatchers.Default) {
         val page = dao.getPage(pageId) ?: return@withContext
-        val original = imageStore.loadBitmap(page.originalPath) ?: return@withContext
+        // 2600 px on the long edge still prints at 300 dpi on A4, and warping it costs a
+        // fraction of what a full 12 MP original does — the difference is felt on every save.
+        val original = imageStore.loadBitmap(page.originalPath, CROP_SOURCE_DIM)
+            ?: return@withContext
 
         val rotated = processor.rotate(original, rotationDegrees)
         val adj = adjustments.clamped()
@@ -908,6 +913,151 @@ class DocumentRepository(
         changed
     }
 
+    // ------------------------------------------------------------- page tools
+
+    /**
+     * Burns a footer into every page: "Page 3 of 12", a date, or both.
+     *
+     * Drawn with [PageAnnotator], so the footer follows the page's own pixels and shows up
+     * everywhere the page does — PDF, JPG, share, Drive, print.
+     */
+    suspend fun addPageNumbers(
+        documentId: String,
+        buildText: (index: Int, total: Int) -> String,
+        alignment: Int = 1,
+        sizeFraction: Float = 0.022f,
+        color: Int = android.graphics.Color.BLACK,
+        bold: Boolean = false,
+        onProgress: (done: Int, total: Int) -> Unit = { _, _ -> }
+    ): Int = withContext(Dispatchers.Default) {
+        val pages = dao.getPages(documentId)
+        if (pages.isEmpty()) return@withContext 0
+        var changed = 0
+
+        pages.forEachIndexed { index, page ->
+            onProgress(index + 1, pages.size)
+            val bitmap = imageStore.loadBitmap(page.displayPath, 2400) ?: return@forEachIndexed
+            val op = PageAnnotator.render(
+                bitmap,
+                listOf(
+                    AnnotationOp.Footer(
+                        text = buildText(index, pages.size),
+                        color = color,
+                        sizeFraction = sizeFraction,
+                        alignment = alignment,
+                        bold = bold
+                    )
+                )
+            )
+            val path = imageStore.saveProcessed(page.documentId, page.id, op)
+            dao.upsertPage(
+                page.copy(
+                    processedPath = path,
+                    ocrText = null,
+                    ocrWords = null,
+                    ocrSourcePath = null
+                )
+            )
+            changed++
+        }
+
+        if (changed > 0) {
+            refreshMeta(documentId)
+            refreshDocumentText(documentId)
+        }
+        changed
+    }
+
+    /** Puts a white page into a scan — for double-sided forms and blank separators. */
+    suspend fun insertBlankPage(documentId: String, afterPageId: String?): String? =
+        withContext(Dispatchers.IO) {
+            val pages = dao.getPages(documentId)
+            val index = pages.indexOfFirst { it.id == afterPageId }
+            val insertAt = if (index >= 0) index + 1 else pages.size
+
+            // Match the size of an existing page (A4 at 200 dpi when there is nothing to copy).
+            val reference = pages.firstOrNull()
+                ?.let { page -> runCatching { imageStore.loadBitmap(page.displayPath, 600) }.getOrNull() }
+            val width = (reference?.width ?: 1654)
+            val height = (reference?.height ?: 2339)
+            reference?.recycle()
+            val blank = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+            blank.eraseColor(android.graphics.Color.WHITE)
+
+            val pageId = UUID.randomUUID().toString()
+            val path = imageStore.saveOriginal(documentId, pageId, blank)
+            blank.recycle()
+
+            dao.upsertPage(
+                PageEntity(
+                    id = pageId,
+                    documentId = documentId,
+                    position = insertAt,
+                    originalPath = path,
+                    filter = ScanFilter.ORIGINAL.id
+                )
+            )
+            reindex(documentId)
+            refreshMeta(documentId)
+            pageId
+        }
+
+    /** Copies a page (image and all) right after itself. */
+    suspend fun duplicatePage(pageId: String): String? = withContext(Dispatchers.IO) {
+        val page = dao.getPage(pageId) ?: return@withContext null
+        val pages = dao.getPages(page.documentId)
+        val insertAt = pages.indexOfFirst { it.id == pageId }.let { if (it >= 0) it + 1 else pages.size }
+
+        val bitmap = imageStore.loadBitmap(page.displayPath, 0) ?: return@withContext null
+        val newId = UUID.randomUUID().toString()
+        val originalPath = imageStore.saveOriginal(page.documentId, newId, bitmap)
+        val processedPath = page.processedPath?.let { imageStore.saveProcessed(page.documentId, newId, bitmap) }
+        bitmap.recycle()
+
+        dao.upsertPage(
+            PageEntity(
+                id = newId,
+                documentId = page.documentId,
+                position = insertAt,
+                originalPath = originalPath,
+                processedPath = processedPath,
+                quad = page.quad,
+                filter = page.filter,
+                brightness = page.brightness,
+                contrast = page.contrast,
+                detail = page.detail
+            )
+        )
+        reindex(page.documentId)
+        refreshMeta(page.documentId)
+        newId
+    }
+
+    /**
+     * Copies a subset of pages into a brand-new scan — the "extract pages 3–5" job — and
+     * optionally removes them from the original.
+     */
+    suspend fun extractPagesToNewDocument(
+        documentId: String,
+        pageIds: List<String>,
+        name: String? = null,
+        removeFromSource: Boolean = false
+    ): String? = withContext(Dispatchers.IO) {
+        val pages = dao.getPages(documentId).filter { it.id in pageIds }
+        if (pages.isEmpty()) return@withContext null
+
+        val bitmaps = pages.mapNotNull { page ->
+            runCatching { imageStore.loadBitmap(page.displayPath, 0) }.getOrNull()
+        }
+        if (bitmaps.isEmpty()) return@withContext null
+
+        val created = createDocumentWithPages(name, bitmaps)
+        if (removeFromSource) {
+            pages.forEach { deletePage(it.id) }
+        }
+        created.documentId
+    }
+
     /** The single-page form, used by the automatic logo: one page, one save. */
     suspend fun applyLogoToPage(
         pageId: String,
@@ -932,6 +1082,11 @@ class DocumentRepository(
         }
 
     // ---------------------------------------------------------------- internal
+
+    private companion object {
+        /** Long edge used when a crop is rendered. Big enough to print, small enough to be quick. */
+        const val CROP_SOURCE_DIM = 2600
+    }
 
     private suspend fun reindex(documentId: String) {
         dao.getPages(documentId).forEachIndexed { position, page ->

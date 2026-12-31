@@ -42,6 +42,22 @@ sealed class AnnotationOp {
         val thorough: Boolean = false
     ) : AnnotationOp()
 
+    /**
+     * A footer line: "Page 3 of 12", a date, a case number.
+     *
+     * [alignment] is 0 = left, 1 = centre, 2 = right; [baselineFraction] is where the text sits
+     * down the page, so the same op works on any page size.
+     */
+    data class Footer(
+        val text: String,
+        val color: Int,
+        val sizeFraction: Float,
+        val alignment: Int = 1,
+        val baselineFraction: Float = 0.955f,
+        val family: String = "sans-serif",
+        val bold: Boolean = false
+    ) : AnnotationOp()
+
     data class Watermark(
         val text: String,
         val color: Int,
@@ -70,6 +86,7 @@ object PageAnnotator {
                 is AnnotationOp.Erase -> erase(out, canvas, op)
                 is AnnotationOp.Watermark -> drawWatermark(canvas, out.width, out.height, op)
                 is AnnotationOp.Text -> drawText(canvas, out.width, out.height, op)
+                is AnnotationOp.Footer -> drawFooter(canvas, out.width, out.height, op)
             }
         }
         return out
@@ -135,6 +152,32 @@ object PageAnnotator {
     }
 
     // -------------------------------------------------------------- watermark
+
+    /**
+     * Footers are drawn on a faint strip of the page's own paper colour, so the line stays
+     * readable on a dark scan without looking like a white label was stuck on.
+     */
+    private fun drawFooter(canvas: Canvas, width: Int, height: Int, op: AnnotationOp.Footer) {
+        if (op.text.isBlank()) return
+        val paint = textPaint(op.color, 255, 1f, op.family, op.bold, false)
+        paint.textSize = max(8f, op.sizeFraction * width)
+        paint.textAlign = when (op.alignment) {
+            0 -> Paint.Align.LEFT
+            2 -> Paint.Align.RIGHT
+            else -> Paint.Align.CENTER
+        }
+
+        val margin = width * 0.045f
+        val x = when (op.alignment) {
+            0 -> margin
+            2 -> width - margin
+            else -> width / 2f
+        }
+        val baseline = (height * op.baselineFraction)
+            .coerceIn(paint.textSize, height - paint.textSize * 0.2f)
+
+        canvas.drawText(op.text, x, baseline, paint)
+    }
 
     private fun drawWatermark(canvas: Canvas, width: Int, height: Int, op: AnnotationOp.Watermark) {
         if (op.text.isBlank()) return

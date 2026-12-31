@@ -5,6 +5,8 @@ import androidx.compose.material.icons.filled.Backspace
 import androidx.compose.material.icons.filled.BorderColor
 import androidx.compose.material.icons.filled.BrandingWatermark
 import androidx.compose.material.icons.filled.Business
+import androidx.compose.material.icons.filled.ContentCut
+import androidx.compose.material.icons.filled.FormatListNumbered
 import androidx.compose.material.icons.filled.CallMerge
 import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.PictureAsPdf
@@ -19,6 +21,8 @@ enum class ToolId {
     SIGNATURE,
     STAMP,
     LOGO,
+    PAGE_NUMBERS,
+    EXTRACT_PAGES,
     TEXT,
     ERASE,
     WATERMARK,
@@ -50,6 +54,18 @@ object ToolCatalogue {
             "Stamp",
             "Company stamp, seal or mark",
             Icons.Filled.Verified
+        ),
+        ToolInfo(
+            ToolId.PAGE_NUMBERS,
+            "Page numbers",
+            "\"Page 1 of 7\" in the footer of every page",
+            Icons.Filled.FormatListNumbered
+        ),
+        ToolInfo(
+            ToolId.EXTRACT_PAGES,
+            "Extract pages",
+            "Pull pages out into a new scan",
+            Icons.Filled.ContentCut
         ),
         ToolInfo(
             ToolId.LOGO,
