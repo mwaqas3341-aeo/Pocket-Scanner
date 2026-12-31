@@ -18,6 +18,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.stateIn
+import com.pocketscan.app.scan.PdfProtector
 import com.pocketscan.app.util.ExportCentre
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
@@ -167,6 +168,59 @@ class DocumentViewModel(
                 )
             } catch (t: Throwable) {
                 _uiState.value = UiState(message = "Couldn't export the images: ${t.friendly()}")
+            }
+        }
+    }
+
+    /**
+     * Builds the searchable PDF and puts a password on it, then offers it for sharing.
+     *
+     * Two steps on purpose: the exporter stays the single place that draws pages and text, and
+     * encryption is a separate pass over the finished file.
+     */
+    fun exportProtectedPdf(password: String) {
+        if (_uiState.value.busy) return
+        workScope.launch {
+            _uiState.value = UiState(busy = true, status = "Preparing pages…")
+            try {
+                val plain = repository.exportSearchablePdf(
+                    documentId,
+                    ocrEngine,
+                    // Fitting a whole document into a password-protected email is the point,
+                    // so the middle quality is the sensible default.
+                    ShareQuality.BEST
+                ) { progress ->
+                    _uiState.value = UiState(busy = true, status = progress.label)
+                    ExportCentre.progress(context, progress.label, progress.current, progress.total)
+                }
+                ExportCentre.cancel(context)
+
+                if (plain == null) {
+                    _uiState.value = UiState(message = "Nothing to export yet")
+                    return@launch
+                }
+
+                _uiState.value = UiState(busy = true, status = "Locking the PDF…")
+                val target = PdfProtector.protectedTarget(plain)
+                val protected = PdfProtector.protect(context, plain, target, password)
+
+                protected.fold(
+                    onSuccess = { file ->
+                        ShareUtils.shareFile(context, file, "application/pdf", "Share protected PDF")
+                        _uiState.value = UiState(
+                            message = "Protected PDF ready \u00b7 ${ExportCentre.humanSize(file.length())}"
+                        )
+                        ExportCentre.finish(context, file, "application/pdf", "Protected PDF ready")
+                    },
+                    onFailure = { error ->
+                        _uiState.value = UiState(
+                            message = "Couldn't lock the PDF: " +
+                                (error.message?.takeIf { it.isNotBlank() } ?: "unknown error")
+                        )
+                    }
+                )
+            } catch (t: Throwable) {
+                _uiState.value = UiState(message = "Couldn't build the PDF: ${t.friendly()}")
             }
         }
     }

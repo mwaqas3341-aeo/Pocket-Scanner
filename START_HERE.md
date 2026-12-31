@@ -265,6 +265,8 @@ The bottom of the screen has **Home · Tools · Profile**. Nothing is hidden beh
 
 **Leaving the app mid-export is fine now.** Building a PDF or saving pages to the gallery no longer depends on the screen staying open: switch to WhatsApp while it works and it keeps going. If the app is not on screen you get a quiet progress notification, and when it finishes the notification has a **Share** button that opens the share sheet for the finished file.
 
+**Locking a PDF.** Open a scan → ⋮ → **Protect PDF with a password**. Type the password twice (Show lets you check it), press **Lock and share**, and the file that comes out asks for that password in Acrobat, Drive, Preview or any other reader. The scan inside is unchanged — same pages, same selectable text — and the file is a normal PDF for anyone who has the password. The first time this runs the app is a little heavier (a PDF library is bundled for the encryption); it is a one-off cost.
+
 **Faster exports.** Every time you save a crop, the page's text is recognised in the background while you carry on cropping. By the time you share a searchable PDF, most pages are already done, so the export finishes almost instantly.
 
 **The live border guide.** In the camera, tap the frame icon in the top bar: PocketScan looks for the sheet of paper in front of you and draws its outline on the screen, following the page as you move. It updates a few times a second on purpose — a smooth box would drain the battery, and you only need to know the corners are inside it. Turning it on pauses auto-shutter, because both need the same camera stream.

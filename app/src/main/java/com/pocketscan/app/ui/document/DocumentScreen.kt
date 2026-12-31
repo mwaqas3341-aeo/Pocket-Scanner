@@ -32,6 +32,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.NoteAdd
 import androidx.compose.material.icons.filled.Edit
@@ -63,6 +64,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
@@ -129,6 +131,7 @@ fun DocumentScreen(
     var menuOpen by remember { mutableStateOf(false) }
     var showStampPages by remember { mutableStateOf(false) }
     var showReorder by remember { mutableStateOf(false) }
+    var showPassword by remember { mutableStateOf(false) }
     // Which export is waiting for the Good / Best / Excellent answer.
     var pendingExport by remember { mutableStateOf<PendingExport?>(null) }
     // Android 9 and older need WRITE_EXTERNAL_STORAGE before the gallery insert.
@@ -222,6 +225,14 @@ fun DocumentScreen(
                                 onClick = {
                                     menuOpen = false
                                     pendingExport = PendingExport.PDF
+                                }
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Protect PDF with a password") },
+                                leadingIcon = { Icon(Icons.Filled.Lock, contentDescription = null) },
+                                onClick = {
+                                    menuOpen = false
+                                    showPassword = true
                                 }
                             )
                             DropdownMenuItem(
@@ -404,6 +415,16 @@ fun DocumentScreen(
                 }
             )
         }
+    }
+
+    if (showPassword) {
+        PasswordDialog(
+            onDismiss = { showPassword = false },
+            onConfirm = { password ->
+                showPassword = false
+                viewModel.exportProtectedPdf(password)
+            }
+        )
     }
 
     if (showSourceSheet) {
@@ -656,3 +677,74 @@ private fun PageCard(
 
 /** Which output the size question is for. */
 private enum class PendingExport { PDF, IMAGES, GALLERY }
+
+/**
+ * Asks for the password that will lock the exported PDF. Two fields, because a password typed
+ * once on a phone with no way to read it back is a password nobody knows.
+ */
+@Composable
+private fun PasswordDialog(
+    onDismiss: () -> Unit,
+    onConfirm: (String) -> Unit
+) {
+    var password by remember { mutableStateOf("") }
+    var repeat by remember { mutableStateOf("") }
+    var visible by remember { mutableStateOf(false) }
+
+    val matches = password.isNotBlank() && password == repeat
+    val mismatch = repeat.isNotBlank() && password != repeat
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Protect the PDF") },
+        text = {
+            Column {
+                Text(
+                    text = "Whoever opens the file will need this password.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(Modifier.height(10.dp))
+                OutlinedTextField(
+                    value = password,
+                    onValueChange = { password = it },
+                    label = { Text("Password") },
+                    singleLine = true,
+                    visualTransformation = if (visible) {
+                        androidx.compose.ui.text.input.VisualTransformation.None
+                    } else {
+                        androidx.compose.ui.text.input.PasswordVisualTransformation()
+                    },
+                    trailingIcon = {
+                        TextButton(onClick = { visible = !visible }) {
+                            Text(if (visible) "Hide" else "Show")
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Spacer(Modifier.height(8.dp))
+                OutlinedTextField(
+                    value = repeat,
+                    onValueChange = { repeat = it },
+                    label = { Text("Type it again") },
+                    singleLine = true,
+                    isError = mismatch,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                if (mismatch) {
+                    Text(
+                        text = "The two passwords do not match",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.error
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { onConfirm(password) }, enabled = matches) {
+                Text("Lock and share")
+            }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
+    )
+}

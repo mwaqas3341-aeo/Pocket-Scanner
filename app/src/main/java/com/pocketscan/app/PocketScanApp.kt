@@ -14,5 +14,7 @@ class PocketScanApp : Application() {
         // Needed so exports only put a notification up when nobody is looking at the app.
         ExportCentre.trackLifecycle(this)
         ExportCentre.ensureChannel(this)
+        // The PDF library needs its resources unpacked before the first protected export.
+        runCatching { com.pocketscan.app.scan.PdfProtector.init(this) }
     }
 }

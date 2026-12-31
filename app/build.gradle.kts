@@ -6,8 +6,8 @@ plugins {
 }
 
 // Version can be overridden by CI: ./gradlew assembleRelease -PpsVersionName=1.1.0 -PpsVersionCode=7
-val appVersionName: String = (project.findProperty("psVersionName") as String?) ?: "1.15.0"
-val appVersionCode: Int = ((project.findProperty("psVersionCode") as String?) ?: "30").toIntOrNull() ?: 1
+val appVersionName: String = (project.findProperty("psVersionName") as String?) ?: "1.16.0"
+val appVersionCode: Int = ((project.findProperty("psVersionCode") as String?) ?: "31").toIntOrNull() ?: 1
 
 // Release signing: enabled automatically when a keystore is present.
 //   CI  -> decodes secrets.KEYSTORE_BASE64 to keystore/release.jks and sets PS_KEYSTORE_PATH
@@ -78,6 +78,11 @@ android {
     packaging {
         resources {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
+            // pdfbox-android ships licences and notices that collide with the ones already there
+            excludes += "/META-INF/DEPENDENCIES"
+            excludes += "/META-INF/LICENSE*"
+            excludes += "/META-INF/NOTICE*"
+            excludes += "/META-INF/*.kotlin_module"
         }
     }
 }
@@ -113,6 +118,8 @@ dependencies {
     implementation(libs.androidx.camera.view)
 
     implementation(libs.mlkit.text.recognition)
+    // PDF encryption: Android's own PdfDocument cannot put a password on a file
+    implementation(libs.pdfbox)
     // Google sign-in for the Drive backup — requests only the drive.appdata scope
     implementation(libs.play.services.auth)
     // background update downloads: survives the app closing and a phone restart
