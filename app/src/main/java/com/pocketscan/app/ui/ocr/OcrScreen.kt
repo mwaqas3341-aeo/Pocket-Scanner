@@ -28,6 +28,7 @@ import androidx.compose.material.icons.filled.TextSnippet
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -80,12 +81,41 @@ fun OcrScreen(
     val viewModel: OcrViewModel = viewModel(
         key = "ocr-$documentId",
         factory = containerFactory<OcrViewModel> { container ->
-            OcrViewModel(container.repository, container.ocrEngine, documentId)
+            OcrViewModel(
+                repository = container.repository,
+                engine = container.ocrEngine,
+                documentId = documentId,
+                // Writes outlive this screen: tapping back must not cancel the last edit.
+                backgroundScope = container.appScope
+            )
         }
     )
 
     val state by viewModel.state.collectAsStateWithLifecycle()
     var tipVisible by remember { mutableStateOf(true) }
+    var showRerunWarning by remember { mutableStateOf(false) }
+
+    if (showRerunWarning) {
+        AlertDialog(
+            onDismissRequest = { showRerunWarning = false },
+            title = { Text("Read the pages again?") },
+            text = {
+                Text(
+                    "This replaces the text on every page with a fresh reading of the scan, " +
+                        "including anything you typed or corrected by hand."
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    showRerunWarning = false
+                    viewModel.rerun()
+                }) { Text("Read again") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showRerunWarning = false }) { Text("Keep my text") }
+            }
+        )
+    }
 
     // Leaving with unsaved keystrokes must not throw them away.
     fun leave() {
@@ -122,7 +152,7 @@ fun OcrScreen(
                             Icon(Icons.Filled.Save, contentDescription = "Save changes")
                         }
                     }
-                    IconButton(onClick = { viewModel.rerun() }) {
+                    IconButton(onClick = { showRerunWarning = true }) {
                         Icon(Icons.Filled.Refresh, contentDescription = "Run OCR again")
                     }
                 }

@@ -88,17 +88,45 @@ data class PageEntity(
     /** What should be shown / exported for this page. */
     val displayPath: String get() = processedPath ?: originalPath
 
-    /** True when cached OCR matches the current image. */
-    val hasFreshOcr: Boolean
-        get() = ocrText != null && ocrSourcePath == displayPath
-
     /**
-     * True when the text was corrected by hand. Such a page keeps its text but has no word
-     * boxes any more, which is exactly how it is told apart from a freshly recognised page
-     * (recognition always writes boxes, even for an empty result).
+     * True when the text on this page was typed by the user rather than read by the
+     * recogniser.
+     *
+     * Kept as a prefix on [ocrSourcePath] instead of a new column: it needs no schema
+     * migration, it travels with the row, and — unlike the old "text but no word boxes"
+     * test — it still holds when the user clears the page completely. That matters,
+     * because an edit that is only a *deletion* was previously indistinguishable from
+     * "never recognised" and got silently re-filled by the next OCR pass.
      */
     val isTextEdited: Boolean
-        get() = ocrText != null && ocrWords == null
+        get() = ocrSourcePath?.startsWith(EDITED_PREFIX) == true ||
+            // Rows written before 1.17 have no prefix; they are still the user's words.
+            (ocrText != null && ocrWords == null)
+
+    /** True when cached OCR matches the current image. */
+    val hasFreshOcr: Boolean
+        get() = ocrText != null &&
+            (ocrSourcePath == displayPath || ocrSourcePath?.startsWith(EDITED_PREFIX) == true)
+
+    /**
+     * The page after its image has been rewritten (crop, stamp, logo, footer, re-save).
+     *
+     * A hand-typed correction is *the user's wording*, not a guess at what the pixels say,
+     * so it is carried over: only the "edited" mark is re-pointed at the new file so the
+     * page still counts as fresh and OCR cannot quietly overwrite it. Everything else keeps
+     * the old behaviour — drop the cache and let the next OCR pass re-read the new pixels.
+     */
+    fun withImageChangedOcr(): PageEntity =
+        if (isTextEdited) {
+            copy(ocrWords = null, ocrSourcePath = EDITED_PREFIX + displayPath)
+        } else {
+            copy(ocrText = null, ocrWords = null, ocrSourcePath = null)
+        }
+
+    companion object {
+        /** Marks [ocrSourcePath] as "hand-edited"; the rest of the value is just the path. */
+        const val EDITED_PREFIX = "edited:"
+    }
 }
 
 /**

@@ -303,6 +303,24 @@ One thing to know: it is applied when the page is **finished** (the crop is save
 
 ---
 
+**Your text edits now stay.** Typing text on a page, or correcting the extracted text, used to
+be fragile: leaving the page editor with the back arrow threw the marks away, and a re-crop,
+stamp or logo could wipe a correction and let OCR fill the page in again. All of that is fixed —
+the editor saves itself when you leave, corrections are marked as yours so nothing overwrites
+them, and deleting a page's text keeps it deleted. **Read again** still replaces everything, but
+now it asks first.
+
+**Table to Sheets.** A photographed invoice, price list or timetable can become a spreadsheet:
+Tools → **Table to Sheets** (or a scan's ⋮ menu). The app shows a preview of the first rows so
+you can see whether it grouped the columns sensibly, then creates the sheet in the PocketScan
+folder of your Drive. It uses the Drive permission you already granted, so there is no second
+sign-in. If your account refuses the conversion the file goes up as `.csv` and opens straight
+into Sheets with one tap.
+
+**Theme.** Profile → **Theme** now has follow-the-phone, always light and always dark.
+
+---
+
 ## How to ask me for help (so I can fix it in one shot)
 
 Paste **three things**:

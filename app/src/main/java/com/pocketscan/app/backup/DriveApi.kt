@@ -155,6 +155,68 @@ class DriveApi(private val tokenProvider: () -> String?) {
         )
     }.getOrNull()
 
+    /**
+     * Uploads a CSV and lets Drive turn it into a real Google Sheet.
+     *
+     * Two-step on purpose: the first attempt asks Drive to **convert** the upload
+     * (`mimeType = application/vnd.google-apps.spreadsheet`), which is a Drive operation and
+     * therefore works with the `drive.file` permission the app already holds — no extra
+     * Google Sheets permission and no second sign-in. If the account refuses the conversion,
+     * the same bytes are uploaded as a plain `.csv`, which the Sheets app opens and imports
+     * with one tap. The user gets a spreadsheet either way.
+     *
+     * [url] is Drive's own web link, so "open" can hand it straight to a browser or the
+     * Sheets app without knowing any file ids.
+     */
+    fun createSpreadsheet(name: String, csv: File): SheetLink? = runCatching {
+        val parent = ensureFolder() ?: return@runCatching null
+        val title = name.trim().ifBlank { "PocketScan table" }
+        createSheetFile(title, csv, parent, convert = true)
+            ?: createSheetFile(title, csv, parent, convert = false)
+    }.getOrNull()
+
+    private fun createSheetFile(
+        name: String,
+        csv: File,
+        parent: String,
+        convert: Boolean
+    ): SheetLink? = runCatching {
+        val metadata = JSONObject().apply {
+            put("name", if (convert) name else "$name.csv")
+            put("parents", JSONArray().put(parent))
+            if (convert) put("mimeType", SHEET_MIME)
+        }.toString()
+
+        val prefix = buildString {
+            append("--$BOUNDARY\r\n")
+            append("Content-Type: application/json; charset=UTF-8\r\n\r\n")
+            append(metadata)
+            append("\r\n--$BOUNDARY\r\n")
+            append("Content-Type: text/csv\r\n\r\n")
+        }.toByteArray()
+        val suffix = "\r\n--$BOUNDARY--\r\n".toByteArray()
+
+        val connection = open("$UPLOAD/files?uploadType=multipart&fields=id,name,webViewLink", "POST")
+        connection.setRequestProperty("Content-Type", "multipart/related; boundary=$BOUNDARY")
+        connection.doOutput = true
+        connection.setFixedLengthStreamingMode(prefix.size + csv.length() + suffix.size)
+        connection.outputStream.use { out ->
+            out.write(prefix)
+            csv.inputStream().use { it.copyTo(out) }
+            out.write(suffix)
+        }
+        val response = readResponse(connection) ?: return@runCatching null
+        val json = JSONObject(response)
+        val id = json.optString("id")
+        if (id.isBlank()) return@runCatching null
+        SheetLink(
+            id = id,
+            name = json.optString("name").ifBlank { name },
+            url = json.optString("webViewLink"),
+            converted = convert
+        )
+    }.getOrNull()
+
     /** Replaces an existing file's content; the id stays the same, so the index never goes stale. */
     fun update(id: String, mimeType: String, file: File): Boolean = runCatching {
         val connection = open("$UPLOAD/files/$id?uploadType=media&fields=id", "PATCH")
@@ -486,7 +548,17 @@ class DriveApi(private val tokenProvider: () -> String?) {
         }
     }
 
+    /** Where a freshly created spreadsheet can be opened. */
+    data class SheetLink(
+        val id: String,
+        val name: String,
+        val url: String,
+        /** True when Drive converted it to a Google Sheet, false when it went up as CSV. */
+        val converted: Boolean
+    )
+
     private companion object {
+        const val SHEET_MIME = "application/vnd.google-apps.spreadsheet"
         const val BASE = "https://www.googleapis.com/drive/v3"
         const val TOKENINFO = "https://oauth2.googleapis.com/tokeninfo"
         const val UPLOAD = "https://www.googleapis.com/upload/drive/v3"

@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -91,7 +92,7 @@ fun AnnotateScreen(
     val viewModel: AnnotateViewModel = viewModel(
         key = "annotate-$pageId",
         factory = containerFactory<AnnotateViewModel> { container ->
-            AnnotateViewModel(container.repository, pageId)
+            AnnotateViewModel(container.repository, pageId, container.appScope)
         }
     )
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -108,6 +109,29 @@ fun AnnotateScreen(
     androidx.compose.runtime.LaunchedEffect(Unit) { viewModel.setTool(initialTool) }
 
     val preview = state.preview
+
+    // Anything added here is only a list of ops in memory until it is saved. Leaving with the
+    // back arrow used to throw the lot away silently, which looked exactly like "my text
+    // disappeared". Now leaving *saves*: the write runs on the app scope, so it survives the
+    // screen being destroyed mid-save, and back only happens once the page is on disk.
+    val dirty = state.canUndo || state.canRedo
+    var leaving by remember { mutableStateOf(false) }
+
+    fun leave() {
+        if (!dirty || state.busy) {
+            if (dirty && state.busy) return
+            onBack()
+            return
+        }
+        if (leaving) return
+        leaving = true
+        viewModel.save {
+            leaving = false
+            onSaved()
+        }
+    }
+
+    BackHandler(onBack = ::leave)
 
     fun normalize(offset: Offset, clamp: Boolean): Offset? {
         val bitmap = preview ?: return null
@@ -147,8 +171,12 @@ fun AnnotateScreen(
                     }
                 },
                 navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.Filled.ArrowBack, contentDescription = "Back")
+                    IconButton(onClick = ::leave, enabled = !leaving) {
+                        if (leaving) {
+                            CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                        } else {
+                            Icon(Icons.Filled.ArrowBack, contentDescription = "Back")
+                        }
                     }
                 },
                 actions = {

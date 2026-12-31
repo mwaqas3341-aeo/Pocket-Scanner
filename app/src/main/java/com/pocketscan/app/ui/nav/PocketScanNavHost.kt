@@ -44,6 +44,7 @@ import com.pocketscan.app.ui.library.TrashScreen
 import com.pocketscan.app.ui.library.LibraryScreen
 import com.pocketscan.app.ui.ocr.OcrScreen
 import com.pocketscan.app.ui.profile.ProfileScreen
+import com.pocketscan.app.ui.sheets.SheetExportScreen
 import com.pocketscan.app.ui.stamp.StampScreen
 import com.pocketscan.app.ui.tools.ExtractPagesScreen
 import com.pocketscan.app.ui.tools.IdCardScreen
@@ -72,6 +73,7 @@ object Routes {
     const val DOCUMENT = "document/{docId}"
     const val CROP = "crop/{pageId}?docId={docId}&chain={chain}"
     const val OCR = "ocr/{docId}"
+    const val SHEETS = "sheets/{docId}"
     const val STAMP = "stamp/{pageId}?docId={docId}"
     const val ANNOTATE = "annotate/{pageId}?tool={tool}&fat={fat}"
     const val PICK = "pick/{tool}"
@@ -104,6 +106,8 @@ object Routes {
         "crop/$pageId?docId=${documentId.orEmpty()}&chain=$chain"
 
     fun ocr(documentId: String): String = "ocr/$documentId"
+
+    fun sheets(documentId: String): String = "sheets/$documentId"
 
     fun stamp(pageId: String, documentId: String): String =
         "stamp/$pageId?docId=$documentId"
@@ -200,6 +204,7 @@ fun PocketScanNavHost() {
             ToolId.PAGE_NUMBERS -> navController.navigate(Routes.PAGE_NUMBERS)
             ToolId.EXTRACT_PAGES -> navController.navigate(Routes.EXTRACT_PAGES)
             ToolId.ID_CARD -> navController.navigate(Routes.ID_CARD)
+            ToolId.TABLE_SHEETS -> navController.navigate(Routes.pick(tool))
             ToolId.SPLIT_SPREAD -> navController.navigate(Routes.SPLIT_SPREAD)
 
             ToolId.MERGE -> navController.navigate(Routes.MERGE)
@@ -307,6 +312,9 @@ fun PocketScanNavHost() {
                             ToolId.SIGNATURE, ToolId.STAMP ->
                                 navController.navigate(Routes.stamp(pageId, documentId))
 
+                            ToolId.TABLE_SHEETS ->
+                                navController.navigate(Routes.sheets(documentId))
+
                             else -> navController.navigate(
                                 Routes.annotate(
                                     pageId = pageId,
@@ -391,7 +399,19 @@ fun PocketScanNavHost() {
                     onOpenStamp = { pageId ->
                         navController.navigate(Routes.stamp(pageId, documentId))
                     },
-                    onViewPage = { pageId -> navController.navigate(Routes.viewer(documentId, pageId)) }
+                    onViewPage = { pageId -> navController.navigate(Routes.viewer(documentId, pageId)) },
+                    onExportTable = { navController.navigate(Routes.sheets(documentId)) }
+                )
+            }
+
+            composable(
+                route = Routes.SHEETS,
+                arguments = listOf(navArgument("docId") { type = NavType.StringType })
+            ) { entry ->
+                val documentId = entry.arguments?.getString("docId").orEmpty()
+                SheetExportScreen(
+                    documentId = documentId,
+                    onBack = { navController.popBackStack() }
                 )
             }
 
@@ -577,6 +597,7 @@ private fun titleFor(tool: ToolId): String = when (tool) {
     ToolId.ERASE -> "Erase \u2014 which page?"
     ToolId.WATERMARK -> "Watermark \u2014 which page?"
     ToolId.REMOVE_WATERMARK -> "Remove watermark \u2014 which page?"
+    ToolId.TABLE_SHEETS -> "Table to Sheets \u2014 which scan?"
     else -> "Which page?"
 }
 

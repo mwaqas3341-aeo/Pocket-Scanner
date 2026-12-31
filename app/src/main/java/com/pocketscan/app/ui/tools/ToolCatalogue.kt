@@ -14,6 +14,7 @@ import androidx.compose.material.icons.filled.CallMerge
 import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.TableChart
 import androidx.compose.material.icons.filled.TextFields
 import androidx.compose.material.icons.filled.Verified
 import androidx.compose.material.icons.filled.WaterDrop
@@ -28,6 +29,7 @@ enum class ToolId {
     EXTRACT_PAGES,
     ID_CARD,
     SPLIT_SPREAD,
+    TABLE_SHEETS,
     TEXT,
     MARKS,
     ERASE,
@@ -96,6 +98,12 @@ object ToolCatalogue {
             "Logo",
             "Your logo in a corner of every page",
             Icons.Filled.Business
+        ),
+        ToolInfo(
+            ToolId.TABLE_SHEETS,
+            "Table to Sheets",
+            "Turn a scanned table into a Google Sheet",
+            Icons.Filled.TableChart
         ),
         ToolInfo(
             ToolId.TEXT,

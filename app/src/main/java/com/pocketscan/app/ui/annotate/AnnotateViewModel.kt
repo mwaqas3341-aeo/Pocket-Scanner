@@ -7,6 +7,7 @@ import com.pocketscan.app.data.DocumentRepository
 import com.pocketscan.app.scan.AnnotationOp
 import com.pocketscan.app.scan.PageAnnotator
 import com.pocketscan.app.scan.ShapeKind
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -33,8 +34,18 @@ enum class AnnotateTool(val label: String) {
  */
 class AnnotateViewModel(
     private val repository: DocumentRepository,
-    private val pageId: String
+    private val pageId: String,
+    /**
+     * Scope for writing the finished page.
+     *
+     * The screen saves automatically when the user leaves, and [viewModelScope] is cancelled
+     * as the screen is popped — a save on it can be killed halfway. Writing on the app scope
+     * means "add text, then immediately go back" still lands.
+     */
+    private val workScope: CoroutineScope? = null
 ) : ViewModel() {
+
+    private val saveScope: CoroutineScope get() = workScope ?: viewModelScope
 
     data class UiState(
         val loading: Boolean = true,
@@ -209,7 +220,7 @@ class AnnotateViewModel(
     fun save(onSaved: () -> Unit) {
         val current = _state.value.preview ?: return
         if (_state.value.busy) return
-        viewModelScope.launch {
+        saveScope.launch {
             _state.update { it.copy(busy = true) }
             val path = withContext(Dispatchers.Default) {
                 repository.replaceProcessed(pageId, current)

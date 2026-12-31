@@ -11,6 +11,7 @@ import com.pocketscan.app.scan.PdfExporter
 import com.pocketscan.app.backup.DriveApi
 import com.pocketscan.app.backup.DriveAuth
 import com.pocketscan.app.backup.DriveBackupManager
+import com.pocketscan.app.data.AppearancePreferences
 import com.pocketscan.app.data.NamePreferences
 import com.pocketscan.app.logo.AutoLogo
 import com.pocketscan.app.logo.LogoPreferences
@@ -61,6 +62,9 @@ class AppContainer(val context: Context) {
     val driveBackup: DriveBackupManager by lazy {
         DriveBackupManager(appContext, repository, driveApi, stampStore, logoPreferences)
     }
+
+    /** Light / dark / follow the phone. */
+    val appearance: AppearancePreferences by lazy { AppearancePreferences(appContext) }
 
     /** "Use this logo on every new scan", remembered across launches. */
     val logoPreferences: LogoPreferences by lazy { LogoPreferences(appContext) }

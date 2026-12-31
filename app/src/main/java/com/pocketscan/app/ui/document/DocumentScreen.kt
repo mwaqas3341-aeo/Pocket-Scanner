@@ -45,6 +45,7 @@ import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.TextFields
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.TableChart
 import androidx.compose.material.icons.filled.TextSnippet
 import androidx.compose.material.icons.outlined.DocumentScanner
 import androidx.compose.material3.AlertDialog
@@ -102,6 +103,8 @@ fun DocumentScreen(
     onExtractText: () -> Unit,
     onAddFromCamera: () -> Unit,
     onOpenStamp: (String) -> Unit = {},
+    /** "Table → Google Sheets": reads the scan for a table and uploads it as a spreadsheet. */
+    onExportTable: () -> Unit = {},
     /** Opens the plain reader (swipe + zoom) rather than the crop editor. */
     onViewPage: (pageId: String) -> Unit = {}
 ) {
@@ -273,6 +276,14 @@ fun DocumentScreen(
                                 onClick = {
                                     menuOpen = false
                                     onExtractText()
+                                }
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Table → Google Sheets") },
+                                leadingIcon = { Icon(Icons.Filled.TableChart, contentDescription = null) },
+                                onClick = {
+                                    menuOpen = false
+                                    onExportTable()
                                 }
                             )
                             DropdownMenuItem(

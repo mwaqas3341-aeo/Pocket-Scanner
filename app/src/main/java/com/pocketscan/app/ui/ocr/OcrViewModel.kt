@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.pocketscan.app.data.DocumentRepository
 import com.pocketscan.app.ocr.OcrEngine
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -24,8 +25,19 @@ import java.io.File
 class OcrViewModel(
     private val repository: DocumentRepository,
     private val engine: OcrEngine,
-    private val documentId: String
+    private val documentId: String,
+    /**
+     * Scope for the *writes*.
+     *
+     * [viewModelScope] dies the moment the user leaves the screen, which is exactly when the
+     * debounced autosave and the "save on back" are still in flight — so the last thing the
+     * user typed could be cancelled on its way to the database. Writes therefore run on the
+     * app-wide scope and land no matter where the user goes next.
+     */
+    private val backgroundScope: CoroutineScope? = null
 ) : ViewModel() {
+
+    private val workScope: CoroutineScope get() = backgroundScope ?: viewModelScope
 
     data class UiState(
         val loading: Boolean = true,
@@ -109,7 +121,7 @@ class OcrViewModel(
         }
 
         saveJob?.cancel()
-        saveJob = viewModelScope.launch {
+        saveJob = workScope.launch {
             delay(AUTOSAVE_DELAY_MS)
             persist()
         }
@@ -118,7 +130,7 @@ class OcrViewModel(
     /** The toolbar "save" — flushes immediately. */
     fun saveNow(onSaved: (() -> Unit)? = null) {
         saveJob?.cancel()
-        viewModelScope.launch {
+        workScope.launch {
             persist()
             onSaved?.invoke()
         }

@@ -14,6 +14,7 @@ import com.pocketscan.app.scan.ImageStore
 import com.pocketscan.app.scan.Adjustments
 import com.pocketscan.app.scan.AnnotationOp
 import com.pocketscan.app.scan.PageAnnotator
+import com.pocketscan.app.scan.TableDetector
 import com.pocketscan.app.scan.NormQuad
 import com.pocketscan.app.scan.PdfExporter
 import com.pocketscan.app.scan.PdfPage
@@ -177,12 +178,10 @@ class DocumentRepository(
                     filter = ScanFilter.ORIGINAL.id,
                     brightness = 0,
                     contrast = 0,
-                    detail = 0,
-                    // The image changed, so any cached OCR is stale.
-                    ocrText = null,
-                    ocrWords = null,
-                    ocrSourcePath = null
-                )
+                    detail = 0
+                // The image changed, so cached OCR is stale — but a hand-typed
+                // correction is the user's wording and is kept (see the helper).
+                ).withImageChangedOcr()
             )
             refreshMeta(page.documentId)
             refreshDocumentText(page.documentId)
@@ -208,11 +207,8 @@ class DocumentRepository(
                 filter = filter.id,
                 brightness = adj.brightness,
                 contrast = adj.contrast,
-                detail = adj.detail,
-                ocrText = null,
-                ocrWords = null,
-                ocrSourcePath = null
-            )
+                detail = adj.detail
+            ).withImageChangedOcr()
         )
         refreshMeta(page.documentId)
         refreshDocumentText(page.documentId)
@@ -413,10 +409,13 @@ class DocumentRepository(
                         processedPath = processed,
                         quad = page.quad,
                         filter = page.filter,
-                        // The files moved, so the OCR still describes the new path.
+                        // The files moved, so the OCR still describes the new path —
+                        // including the mark that says a human typed this text.
                         ocrText = page.ocrText,
                         ocrWords = page.ocrWords,
-                        ocrSourcePath = processed ?: original,
+                        ocrSourcePath = (processed ?: original).let { path ->
+                            if (page.isTextEdited) PageEntity.EDITED_PREFIX + path else path
+                        },
                         brightness = page.brightness,
                         contrast = page.contrast,
                         detail = page.detail
@@ -455,14 +454,7 @@ class DocumentRepository(
         withContext(Dispatchers.Default) {
             val page = dao.getPage(pageId) ?: return@withContext null
             val path = imageStore.saveProcessed(page.documentId, page.id, bitmap)
-            dao.upsertPage(
-                page.copy(
-                    processedPath = path,
-                    ocrText = null,
-                    ocrWords = null,
-                    ocrSourcePath = null
-                )
-            )
+            dao.upsertPage(page.copy(processedPath = path).withImageChangedOcr())
             refreshMeta(page.documentId)
             refreshDocumentText(page.documentId)
             path
@@ -597,11 +589,13 @@ class DocumentRepository(
         val cleaned = text.trim()
         dao.setPageOcr(
             id = page.id,
-            text = cleaned.ifBlank { null },
+            // An empty string, not null: "the user deleted this text" and "this page was
+            // never read" are different facts, and only the second one may be re-read.
+            text = cleaned,
             words = null,
-            // Keep it "fresh", otherwise the next visit would silently re-run OCR and
-            // throw the user's edit away.
-            sourcePath = page.displayPath
+            // The prefix is what keeps the edit alive: it marks the text as the user's own,
+            // so no later OCR pass — and no re-crop, stamp or footer — can replace it.
+            sourcePath = PageEntity.EDITED_PREFIX + page.displayPath
         )
         refreshDocumentText(page.documentId)
         refreshMeta(page.documentId)
@@ -725,6 +719,62 @@ class DocumentRepository(
         refreshDocumentText(documentId)
         onProgress(OcrProgress(pages.size, pages.size, "Building searchable PDF…"))
         pdfExporter.export(pdfPages, sanitize(document.name), null)
+    }
+
+    // ------------------------------------------------------------ table → sheets
+
+    /** A table pulled out of a scan, with the CSV file that was written for it. */
+    data class TableExport(
+        val table: TableDetector.Table,
+        val csv: File,
+        val documentName: String
+    ) {
+        val rows: Int get() = table.rows.size
+        val columns: Int get() = table.columns
+    }
+
+    /**
+     * Finds the table in a document and writes it out as CSV.
+     *
+     * Word boxes are reused rather than re-read where possible, so a document that has already
+     * been recognised costs nothing here. Pages that hold no table (a cover sheet, a signature
+     * page) are skipped instead of being flattened into one column, and pages that do are
+     * stacked into a single sheet with a blank row between them.
+     */
+    suspend fun extractTable(
+        documentId: String,
+        engine: OcrEngine,
+        onProgress: (OcrProgress) -> Unit = {}
+    ): TableExport? = withContext(Dispatchers.Default) {
+        val document = dao.getDocument(documentId) ?: return@withContext null
+        val pages = dao.getPages(documentId)
+        if (pages.isEmpty()) return@withContext null
+
+        val found = ArrayList<TableDetector.Table>()
+
+        pages.forEachIndexed { index, page ->
+            onProgress(
+                OcrProgress(index + 1, pages.size, "Looking for a table on page ${index + 1}…")
+            )
+            val bitmap = imageStore.loadBitmap(
+                page.displayPath,
+                DocumentProcessor.MAX_OUTPUT_DIMENSION
+            ) ?: return@forEachIndexed
+            val decoded = ensurePageOcr(page, bitmap, engine)
+            val table = TableDetector.detect(decoded.words, decoded.width, decoded.height)
+            if (table != null) found.add(table)
+        }
+
+        val merged = TableDetector.merge(found) ?: return@withContext null
+        if (!TableDetector.looksTabular(merged)) return@withContext null
+
+        onProgress(OcrProgress(pages.size, pages.size, "Writing the CSV…"))
+        val file = File(imageStore.exportsDir(), sanitize(document.name) + ".csv")
+        runCatching {
+            file.writeText(merged.csv(), Charsets.UTF_8)
+        }.getOrElse { return@withContext null }
+
+        TableExport(table = merged, csv = file, documentName = document.name)
     }
 
     // --------------------------------------------------------- searchable JPGs
@@ -868,14 +918,7 @@ class DocumentRepository(
         val flattened = StampRenderer.flatten(pageBitmap, stampBitmap, StampRenderer.clamp(placement))
         val newPath = imageStore.saveProcessed(page.documentId, page.id, flattened)
 
-        dao.upsertPage(
-            page.copy(
-                processedPath = newPath,
-                ocrText = null,
-                ocrWords = null,
-                ocrSourcePath = null
-            )
-        )
+        dao.upsertPage(page.copy(processedPath = newPath).withImageChangedOcr())
         refreshDocumentText(page.documentId)
         refreshMeta(page.documentId)
         true
@@ -912,12 +955,7 @@ class DocumentRepository(
             val flattened = StampRenderer.flatten(bitmap, logo, clamped)
             val path = imageStore.saveProcessed(page.documentId, page.id, flattened)
             dao.upsertPage(
-                page.copy(
-                    processedPath = path,
-                    ocrText = null,
-                    ocrWords = null,
-                    ocrSourcePath = null
-                )
+                page.copy(processedPath = path).withImageChangedOcr()
             )
             changed++
         }
@@ -968,12 +1006,7 @@ class DocumentRepository(
             )
             val path = imageStore.saveProcessed(page.documentId, page.id, op)
             dao.upsertPage(
-                page.copy(
-                    processedPath = path,
-                    ocrText = null,
-                    ocrWords = null,
-                    ocrSourcePath = null
-                )
+                page.copy(processedPath = path).withImageChangedOcr()
             )
             changed++
         }

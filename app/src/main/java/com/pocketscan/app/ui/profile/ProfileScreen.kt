@@ -30,6 +30,11 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ListItem
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.TextButton
+import com.pocketscan.app.data.AppearancePreferences
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
@@ -77,6 +82,8 @@ fun ProfileScreen(
     )
     val backupState by backupViewModel.state.collectAsStateWithLifecycle()
 
+    var showAppearance by remember { mutableStateOf(false) }
+    val appearance by container.appearance.mode.collectAsStateWithLifecycle()
     var documentCount by remember { mutableStateOf(0) }
     var pageCount by remember { mutableStateOf(0) }
     var storageBytes by remember { mutableStateOf(0L) }
@@ -246,6 +253,63 @@ fun ProfileScreen(
                         onClick = onOpenNaming
                     )
                 }
+            }
+
+            Spacer(Modifier.height(20.dp))
+
+            // ---- appearance
+            Text(
+                "Appearance",
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(start = 4.dp, bottom = 8.dp)
+            )
+            Surface(
+                shape = RoundedCornerShape(18.dp),
+                color = MaterialTheme.colorScheme.surface,
+                tonalElevation = 1.dp,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                SettingsRow(
+                    title = "Theme",
+                    subtitle = appearance.label,
+                    onClick = { showAppearance = true }
+                )
+            }
+
+            if (showAppearance) {
+                AlertDialog(
+                    onDismissRequest = { showAppearance = false },
+                    title = { Text("Theme") },
+                    text = {
+                        Column {
+                            AppearancePreferences.Mode.entries.forEach { mode ->
+                                ListItem(
+                                    headlineContent = { Text(mode.label) },
+                                    supportingContent = {
+                                        Text(
+                                            mode.hint,
+                                            style = MaterialTheme.typography.bodySmall
+                                        )
+                                    },
+                                    leadingContent = {
+                                        RadioButton(
+                                            selected = appearance == mode,
+                                            onClick = null
+                                        )
+                                    },
+                                    modifier = Modifier.clickable {
+                                        container.appearance.current = mode
+                                        showAppearance = false
+                                    }
+                                )
+                            }
+                        }
+                    },
+                    confirmButton = {
+                        TextButton(onClick = { showAppearance = false }) { Text("Close") }
+                    }
+                )
             }
 
             Spacer(Modifier.height(20.dp))
