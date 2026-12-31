@@ -11,6 +11,9 @@ import androidx.camera.core.ImageCapture
 import androidx.camera.core.ImageCaptureException
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -52,12 +55,20 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.camera.core.FocusMeteringAction
+import androidx.camera.core.SurfaceOrientedMeteringPointFactory
 import androidx.core.content.ContextCompat
+import kotlinx.coroutines.delay
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.pocketscan.app.ui.components.FileImage
@@ -101,14 +112,21 @@ fun CaptureScreen(
     var imageCapture by remember { mutableStateOf<ImageCapture?>(null) }
     var camera by remember { mutableStateOf<Camera?>(null) }
     var torchOn by remember { mutableStateOf(false) }
+    var zoomRatio by remember { mutableStateOf(1f) }
+    // Set while a corner has been touched, so the focus ring can be shown and then fade away.
+    var focusPoint by remember { mutableStateOf<Offset?>(null) }
     var capturing by remember { mutableStateOf(false) }
     var autoMode by remember { mutableStateOf(false) }
 
     val mainHandler = remember { Handler(Looper.getMainLooper()) }
 
+    val haptics = LocalHapticFeedback.current
+
     fun triggerCapture() {
         val useCase = imageCapture ?: return
         if (capturing || saving) return
+        // A shutter you can feel: without it people tap twice, because nothing happened.
+        runCatching { haptics.performHapticFeedback(HapticFeedbackType.LongPress) }
         capturing = true
 
         val file = File(context.cacheDir, "capture_${System.currentTimeMillis()}.jpg")
@@ -165,6 +183,83 @@ fun CaptureScreen(
                 onRequest = { permissionLauncher.launch(Manifest.permission.CAMERA) },
                 modifier = Modifier.align(Alignment.Center)
             )
+        }
+
+        // Pinch to zoom, tap to focus — drawn over the preview, never blocking the buttons
+        // because they sit above it in the layout.
+        if (hasPermission) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .pointerInput(camera) {
+                        detectTransformGestures(panZoomLock = true) { _, _, zoom, _ ->
+                            val control = camera?.cameraControl ?: return@detectTransformGestures
+                            val state = camera?.cameraInfo?.zoomState?.value
+                            val min = state?.minZoomRatio ?: 1f
+                            val max = state?.maxZoomRatio ?: 4f
+                            val next = ((state?.zoomRatio ?: zoomRatio) * zoom).coerceIn(min, max)
+                            zoomRatio = next
+                            runCatching { control.setZoomRatio(next) }
+                        }
+                    }
+                    .pointerInput(camera) {
+                        detectTapGestures { offset ->
+                            val control = camera?.cameraControl ?: return@detectTapGestures
+                            focusPoint = offset
+                            runCatching {
+                                val factory = SurfaceOrientedMeteringPointFactory(1f, 1f)
+                                val point = factory.createPoint(
+                                    offset.x / size.width.coerceAtLeast(1),
+                                    offset.y / size.height.coerceAtLeast(1)
+                                )
+                                control.startFocusAndMetering(
+                                    FocusMeteringAction.Builder(point).build()
+                                )
+                            }
+                        }
+                    }
+            )
+
+            focusPoint?.let { point ->
+                LaunchedEffect(point) {
+                    delay(900)
+                    focusPoint = null
+                }
+                Box(
+                    modifier = Modifier
+                        .offset {
+                            IntOffset(
+                                (point.x - 34f).toInt(),
+                                (point.y - 34f).toInt()
+                            )
+                        }
+                        .size(68.dp)
+                        .border(1.dp, Color.White.copy(alpha = 0.9f), CircleShape)
+                )
+            }
+
+            if (zoomRatio > 1.05f) {
+                Surface(
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .navigationBarsPadding()
+                        .padding(bottom = 130.dp),
+                    color = Color.Black.copy(alpha = 0.55f),
+                    shape = RoundedCornerShape(50)
+                ) {
+                    Text(
+                        text = "${"%.1f".format(zoomRatio)}×  · tap to reset",
+                        color = Color.White,
+                        style = MaterialTheme.typography.labelMedium,
+                        modifier = Modifier
+                            .clickable {
+                                zoomRatio = 1f
+                                camera?.cameraControl?.setZoomRatio(1f)
+                            }
+                            .padding(horizontal = 12.dp, vertical = 5.dp)
+                    )
+                }
+            }
         }
 
         // Top bar

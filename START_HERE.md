@@ -261,6 +261,10 @@ The bottom of the screen has **Home · Tools · Profile**. Nothing is hidden beh
 
 **Speed.** Saving a crop now works from a 2600-pixel decode of the original rather than the whole 12-megapixel frame, which is 3–5× less work for the same print quality at A4/300 dpi, and Drive row pictures download two at a time.
 
+**In the camera.** Pinch with two fingers to zoom (a chip shows the zoom and tapping it resets to 1×), tap anywhere on the picture to focus there, and the shutter gives a short vibration so you know a page was taken. The torch is the lightning icon. Everything else — batch mode, auto-shutter, the strip of pages you have taken — works as before.
+
+**Sizes you can see.** When a PDF is exported the message now includes its size ("PDF ready · 1.4 MB"). Good is the smallest, Best is the one to use, Excellent is for printing; the difference between them is real and now measurable.
+
 
 The little pictures are built once and then cached, so the first visit to the Drive tab may fill in for a few seconds while later visits are instant.
 

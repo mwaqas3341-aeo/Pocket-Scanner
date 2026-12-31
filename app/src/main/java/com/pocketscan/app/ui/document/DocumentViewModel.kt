@@ -108,7 +108,9 @@ class DocumentViewModel(
                 _uiState.value = when {
                     file == null -> UiState(message = "Nothing to export yet")
                     ShareUtils.shareFile(context, file, "application/pdf", "Share searchable PDF") ->
-                        UiState()
+                        // Telling the user the size they got back is what makes the
+                        // Good / Best / Excellent choice meaningful.
+                        UiState(message = "PDF ready \u00b7 ${humanSize(file.length())}")
                     else -> UiState(message = "The PDF was built, but no app could open the share sheet")
                 }
             } catch (t: Throwable) {
@@ -201,4 +203,11 @@ class DocumentViewModel(
     /** Short, human-size explanation for the status bar — no stack traces in the UI. */
     private fun Throwable.friendly(): String =
         message?.takeIf { it.isNotBlank() } ?: javaClass.simpleName
+
+    /** "1.4 MB", for the message after an export. */
+    private fun humanSize(bytes: Long): String = when {
+        bytes >= 1_048_576 -> String.format(java.util.Locale.getDefault(), "%.1f MB", bytes / 1_048_576f)
+        bytes >= 1_024 -> "${bytes / 1_024} KB"
+        else -> "$bytes B"
+    }
 }
