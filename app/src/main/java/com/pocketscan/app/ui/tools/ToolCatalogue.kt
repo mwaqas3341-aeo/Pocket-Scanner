@@ -4,7 +4,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Backspace
 import androidx.compose.material.icons.filled.BorderColor
 import androidx.compose.material.icons.filled.BrandingWatermark
+import androidx.compose.material.icons.filled.Badge
 import androidx.compose.material.icons.filled.Business
+import androidx.compose.material.icons.filled.MenuBook
 import androidx.compose.material.icons.filled.ContentCut
 import androidx.compose.material.icons.filled.FormatListNumbered
 import androidx.compose.material.icons.filled.Highlight
@@ -24,6 +26,8 @@ enum class ToolId {
     LOGO,
     PAGE_NUMBERS,
     EXTRACT_PAGES,
+    ID_CARD,
+    SPLIT_SPREAD,
     TEXT,
     MARKS,
     ERASE,
@@ -56,6 +60,18 @@ object ToolCatalogue {
             "Stamp",
             "Company stamp, seal or mark",
             Icons.Filled.Verified
+        ),
+        ToolInfo(
+            ToolId.ID_CARD,
+            "ID card",
+            "Front and back on one A4 page",
+            Icons.Filled.Badge
+        ),
+        ToolInfo(
+            ToolId.SPLIT_SPREAD,
+            "Split spread",
+            "A photo of two pages becomes two pages",
+            Icons.Filled.MenuBook
         ),
         ToolInfo(
             ToolId.MARKS,

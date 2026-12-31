@@ -261,6 +261,10 @@ The bottom of the screen has **Home · Tools · Profile**. Nothing is hidden beh
 
 **Speed.** Saving a crop now works from a 2600-pixel decode of the original rather than the whole 12-megapixel frame, which is 3–5× less work for the same print quality at A4/300 dpi, and Drive row pictures download two at a time.
 
+**ID cards.** Tools → **ID card**: scan the front and the back (as two pages), then pick the scan, tap the front, tap the back and press **Create the card page**. You get one A4 page with both sides centred, in true card proportions with a thin frame — ready to print or send.
+
+**Open books.** Tools → **Split spread**: scan the spread (or several), then press Split. Each photo becomes **two pages**, one per half. If the inner edge of the text is being clipped, raise the **spine overlap** — each half then keeps a few millimetres of the other side. There is a switch to delete the original spreads once the split pages exist.
+
 **Highlighting and marking up.** Tools → **Highlight & marks**, pick a page, then drag: a highlight is a fat translucent swipe, an **arrow** points, a **box** or a **circle** frames something. Choose the colour from the palette and the thickness from the slider; undo works as usual, and nothing is written until you save.
 
 **Filling in a form.** The text tool has four one-tap inserts under the text box — **today's date**, ✓, ✗ and ✓ ✓. Tap where the field is, tap the date, drag the size until it matches the printed text, place it. Repeat for each field; a saved signature can go on top with the signature tool.

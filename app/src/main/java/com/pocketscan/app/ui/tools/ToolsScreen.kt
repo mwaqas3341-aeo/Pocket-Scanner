@@ -101,7 +101,8 @@ fun ToolsScreen(
 
             ToolGroup(title = "Rearrange files") {
                 ToolRow(ToolId.MERGE, ToolId.EXTRACT_PDF, onOpenTool)
-                ToolRow(ToolId.EXTRACT_PAGES, null, onOpenTool)
+                ToolRow(ToolId.EXTRACT_PAGES, ToolId.ID_CARD, onOpenTool)
+                ToolRow(ToolId.SPLIT_SPREAD, null, onOpenTool)
             }
 
             Spacer(Modifier.height(18.dp))

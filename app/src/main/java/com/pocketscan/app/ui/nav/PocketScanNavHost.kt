@@ -46,6 +46,8 @@ import com.pocketscan.app.ui.ocr.OcrScreen
 import com.pocketscan.app.ui.profile.ProfileScreen
 import com.pocketscan.app.ui.stamp.StampScreen
 import com.pocketscan.app.ui.tools.ExtractPagesScreen
+import com.pocketscan.app.ui.tools.IdCardScreen
+import com.pocketscan.app.ui.tools.SplitSpreadScreen
 import com.pocketscan.app.ui.tools.LogoScreen
 import com.pocketscan.app.ui.tools.PageNumbersScreen
 import com.pocketscan.app.ui.tools.RecentTools
@@ -77,6 +79,8 @@ object Routes {
     const val TRASH = "trash"
     const val PAGE_NUMBERS = "page-numbers"
     const val EXTRACT_PAGES = "extract-pages"
+    const val ID_CARD = "id-card"
+    const val SPLIT_SPREAD = "split-spread"
     const val VIEWER = "viewer/{docId}?start={start}"
     const val BACKUP = "backup"
 
@@ -195,6 +199,8 @@ fun PocketScanNavHost() {
             ToolId.LOGO -> navController.navigate(Routes.LOGO)
             ToolId.PAGE_NUMBERS -> navController.navigate(Routes.PAGE_NUMBERS)
             ToolId.EXTRACT_PAGES -> navController.navigate(Routes.EXTRACT_PAGES)
+            ToolId.ID_CARD -> navController.navigate(Routes.ID_CARD)
+            ToolId.SPLIT_SPREAD -> navController.navigate(Routes.SPLIT_SPREAD)
 
             ToolId.MERGE -> navController.navigate(Routes.MERGE)
             ToolId.EXTRACT_PDF -> navController.navigate(Routes.PDF)
@@ -401,6 +407,26 @@ fun PocketScanNavHost() {
 
             composable(Routes.EXTRACT_PAGES) {
                 ExtractPagesScreen(
+                    onBack = { navController.popBackStack() },
+                    onOpenDocument = { documentId ->
+                        navController.popBackStack()
+                        navController.navigate(Routes.document(documentId))
+                    }
+                )
+            }
+
+            composable(Routes.ID_CARD) {
+                IdCardScreen(
+                    onBack = { navController.popBackStack() },
+                    onOpenDocument = { documentId ->
+                        navController.popBackStack()
+                        navController.navigate(Routes.document(documentId))
+                    }
+                )
+            }
+
+            composable(Routes.SPLIT_SPREAD) {
+                SplitSpreadScreen(
                     onBack = { navController.popBackStack() },
                     onOpenDocument = { documentId ->
                         navController.popBackStack()
