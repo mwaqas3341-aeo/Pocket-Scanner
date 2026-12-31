@@ -345,7 +345,7 @@ Turn the check off and nothing is downloaded at all.
 ready-written message and the releases link.
 
 **Testing it properly.** The download now includes **`TESTING.md`** — every feature, one at a
-time, with what should happen, plus a 🔥 list of 22 quick smoke tests. `TESTING-MANIFEST.json` is
+time, with what should happen, plus a 🔥 list of 27 quick smoke tests. `TESTING-MANIFEST.json` is
 the same list in a form a developer can tick off and hand back. Start with the 🔥 ones.
 
 ---
