@@ -13,6 +13,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -37,6 +38,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.FlashOff
+import androidx.compose.material.icons.filled.CropFree
 import androidx.compose.material.icons.filled.FlashOn
 import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material3.Button
@@ -62,6 +64,10 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -71,6 +77,7 @@ import androidx.core.content.ContextCompat
 import kotlinx.coroutines.delay
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.pocketscan.app.scan.NormQuad
 import com.pocketscan.app.ui.components.FileImage
 import com.pocketscan.app.ui.containerFactory
 import java.io.File
@@ -113,6 +120,17 @@ fun CaptureScreen(
     var camera by remember { mutableStateOf<Camera?>(null) }
     var torchOn by remember { mutableStateOf(false) }
     var zoomRatio by remember { mutableStateOf(1f) }
+    // Live border guide: the detector's outline, and the frame it was measured on.
+    var edgeMode by remember { mutableStateOf(false) }
+    var edgeQuad by remember { mutableStateOf<NormQuad?>(null) }
+    var edgeAspect by remember { mutableStateOf(0f) }
+    var previewSize by remember { mutableStateOf(IntSize.Zero) }
+    val edgeAnalyzer = remember {
+        LiveEdgeAnalyzer { quad, aspect ->
+            edgeQuad = quad
+            edgeAspect = aspect
+        }
+    }
     // Set while a corner has been touched, so the focus ring can be shown and then fade away.
     var focusPoint by remember { mutableStateOf<Offset?>(null) }
     var capturing by remember { mutableStateOf(false) }
@@ -154,8 +172,12 @@ fun CaptureScreen(
     // Always-fresh reference to the trigger, read from the analysis thread.
     val captureAction = rememberUpdatedState<() -> Unit>({ triggerCapture() })
 
-    val analyzer = remember(autoMode) {
-        if (!autoMode) {
+    val analyzer = remember(autoMode, edgeMode) {
+        // One analysis stream only: the border guide and the auto-shutter are both greedy,
+        // and running them at the same time would halve the frame rate of both.
+        if (edgeMode) {
+            edgeAnalyzer
+        } else if (!autoMode) {
             null
         } else {
             AutoShutterAnalyzer {
@@ -183,6 +205,49 @@ fun CaptureScreen(
                 onRequest = { permissionLauncher.launch(Manifest.permission.CAMERA) },
                 modifier = Modifier.align(Alignment.Center)
             )
+        }
+
+        // Live border guide: the sheet the detector found, drawn where it actually is.
+        if (edgeMode) {
+            Canvas(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .onSizeChanged { previewSize = it }
+            ) {
+                val quad = edgeQuad ?: return@Canvas
+                val viewWidth = size.width
+                val viewHeight = size.height
+                if (viewWidth <= 0f || viewHeight <= 0f || edgeAspect <= 0f) return@Canvas
+
+                // The preview is FILL_CENTER: the picture is scaled to cover the view and
+                // centre-cropped, so a point's position is the centre-crop maths below.
+                val viewAspect = viewWidth / viewHeight
+                val pictureWidth: Float
+                val pictureHeight: Float
+                if (edgeAspect > viewAspect) {
+                    pictureHeight = viewHeight
+                    pictureWidth = viewHeight * edgeAspect
+                } else {
+                    pictureWidth = viewWidth
+                    pictureHeight = viewWidth / edgeAspect
+                }
+                val offsetX = (viewWidth - pictureWidth) / 2f
+                val offsetY = (viewHeight - pictureHeight) / 2f
+
+                fun x(norm: Float) = offsetX + norm * pictureWidth
+                fun y(norm: Float) = offsetY + norm * pictureHeight
+
+                val path = Path().apply {
+                    moveTo(x(quad.tlX), y(quad.tlY))
+                    lineTo(x(quad.trX), y(quad.trY))
+                    lineTo(x(quad.brX), y(quad.brY))
+                    lineTo(x(quad.blX), y(quad.blY))
+                    close()
+                }
+
+                drawPath(path, Color.Black.copy(alpha = 0.45f), style = Stroke(width = 9f))
+                drawPath(path, Color(0xFF60A5FA), style = Stroke(width = 4f))
+            }
         }
 
         // Pinch to zoom, tap to focus — drawn over the preview, never blocking the buttons
@@ -290,7 +355,17 @@ fun CaptureScreen(
                 )
             }
             Spacer(Modifier.weight(1f))
-            IconButton(onClick = { autoMode = !autoMode }) {
+            IconButton(onClick = {
+                edgeMode = !edgeMode
+                if (!edgeMode) edgeQuad = null else autoMode = false
+            }) {
+                Icon(
+                    imageVector = Icons.Filled.CropFree,
+                    contentDescription = if (edgeMode) "Hide the border guide" else "Show the border guide",
+                    tint = if (edgeMode) Color(0xFF60A5FA) else Color.White
+                )
+            }
+            IconButton(onClick = { autoMode = !autoMode; if (autoMode) edgeMode = false }) {
                 Icon(
                     imageVector = Icons.Filled.AutoAwesome,
                     contentDescription = if (autoMode) "Turn off auto capture" else "Turn on auto capture",

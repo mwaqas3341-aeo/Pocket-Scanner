@@ -204,6 +204,25 @@ class IdCardViewModel(private val repository: DocumentRepository) : ViewModel() 
         return sheet
     }
 
+    /**
+     * The largest centred rectangle of [ratio] that fits inside the source picture.
+     * Anything outside it is cropped away — that is what makes a phone snapshot of a card
+     * come out looking like the card itself.
+     */
+    private fun centerCropRect(width: Int, height: Int, ratio: Float): Rect {
+        if (width <= 0 || height <= 0) return Rect(0, 0, 1, 1)
+        val sourceRatio = width.toFloat() / height
+        return if (sourceRatio > ratio) {
+            val targetWidth = (height * ratio).toInt().coerceIn(1, width)
+            val left = (width - targetWidth) / 2
+            Rect(left, 0, left + targetWidth, height)
+        } else {
+            val targetHeight = (width / ratio).toInt().coerceIn(1, height)
+            val top = (height - targetHeight) / 2
+            Rect(0, top, width, top + targetHeight)
+        }
+    }
+
     private companion object {
         const val ID_SOURCE_DIM = 1600
         /** 85.6 mm / 54 mm. */

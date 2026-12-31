@@ -68,7 +68,11 @@ import java.util.Locale
  * Documents stay here (and their files stay on the phone) until the user empties it or a scan
  * has been in it for 30 days — the auto-purge runs whenever this screen opens.
  */
-class TrashViewModel(private val repository: DocumentRepository) : ViewModel() {
+class TrashViewModel(
+    private val repository: DocumentRepository,
+    /** When signed in, deleting for good also removes the Drive backup of that scan. */
+    private val driveBackup: com.pocketscan.app.backup.DriveBackupManager? = null
+) : ViewModel() {
 
     data class UiState(
         val busy: Boolean = false,
@@ -96,14 +100,31 @@ class TrashViewModel(private val repository: DocumentRepository) : ViewModel() {
     fun deleteForever(document: DocumentEntity) {
         viewModelScope.launch {
             _state.update { it.copy(busy = true) }
+            // Drive first: if the phone copy goes and the upload fails, an orphaned archive
+            // would sit in Drive with nothing to restore it to.
+            val driveNote = runCatching { driveBackup?.deleteRemote(document.id) }.getOrNull()
             repository.deleteDocument(document.id)
-            _state.update { it.copy(busy = false, message = "“${document.name}” deleted for good") }
+            _state.update {
+                it.copy(
+                    busy = false,
+                    message = buildString {
+                        append("“${document.name}” deleted for good")
+                        if (driveNote != null && driveNote.contains("Deleted")) {
+                            append(" · also removed from Drive")
+                        }
+                    }
+                )
+            }
         }
     }
 
     fun emptyTrash() {
         viewModelScope.launch {
             _state.update { it.copy(busy = true) }
+            val doomed = trash.value
+            doomed.forEach { doc ->
+                runCatching { driveBackup?.deleteRemote(doc.id) }
+            }
             val count = repository.emptyTrash()
             _state.update {
                 it.copy(busy = false, message = if (count > 0) "Trash emptied ($count)" else "Trash was already empty")
@@ -119,7 +140,7 @@ fun TrashScreen(onBack: () -> Unit) {
     val viewModel: TrashViewModel = viewModel(
         key = "trash",
         factory = containerFactory<TrashViewModel> { container ->
-            TrashViewModel(container.repository)
+            TrashViewModel(container.repository, container.driveBackup)
         }
     )
 

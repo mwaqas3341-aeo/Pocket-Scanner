@@ -261,6 +261,8 @@ The bottom of the screen has **Home · Tools · Profile**. Nothing is hidden beh
 
 **Speed.** Saving a crop now works from a 2600-pixel decode of the original rather than the whole 12-megapixel frame, which is 3–5× less work for the same print quality at A4/300 dpi, and Drive row pictures download two at a time.
 
+**The live border guide.** In the camera, tap the frame icon in the top bar: PocketScan looks for the sheet of paper in front of you and draws its outline on the screen, following the page as you move. It updates a few times a second on purpose — a smooth box would drain the battery, and you only need to know the corners are inside it. Turning it on pauses auto-shutter, because both need the same camera stream.
+
 **ID cards.** Tools → **ID card**: scan the front and the back (as two pages), then pick the scan, tap the front, tap the back and press **Create the card page**. You get one A4 page with both sides centred, in true card proportions with a thin frame — ready to print or send.
 
 **Open books.** Tools → **Split spread**: scan the spread (or several), then press Split. Each photo becomes **two pages**, one per half. If the inner edge of the text is being clipped, raise the **spine overlap** — each half then keeps a few millimetres of the other side. There is a switch to delete the original spreads once the split pages exist.
