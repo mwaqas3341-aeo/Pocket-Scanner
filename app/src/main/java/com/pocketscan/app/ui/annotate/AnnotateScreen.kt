@@ -33,6 +33,7 @@ import androidx.compose.material.icons.filled.Undo
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.AssistChip
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -68,6 +69,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.pocketscan.app.scan.PageAnnotator
+import com.pocketscan.app.scan.ShapeKind
 import com.pocketscan.app.ui.containerFactory
 import kotlin.math.min
 
@@ -101,6 +103,7 @@ fun AnnotateScreen(
     var pendingPoint by remember { mutableStateOf<Offset?>(null) }
     var showWatermarkDialog by remember { mutableStateOf(false) }
     var brush by remember { mutableStateOf(if (fatBrush) 0.03f else 0.012f) }
+    var shapeStart by remember { mutableStateOf<Offset?>(null) }
 
     androidx.compose.runtime.LaunchedEffect(Unit) { viewModel.setTool(initialTool) }
 
@@ -134,6 +137,7 @@ fun AnnotateScreen(
                         Text(
                             text = when (state.tool) {
                                 AnnotateTool.TEXT -> "Tap the page where the text should go"
+                                AnnotateTool.SHAPES -> "Drag to draw a " + state.shape.label.lowercase()
                                 AnnotateTool.ERASE -> "Drag over what should disappear"
                                 AnnotateTool.WATERMARK -> "Add a watermark across the page"
                             },
@@ -204,6 +208,50 @@ fun AnnotateScreen(
                                 },
                                 modifier = Modifier.fillMaxWidth()
                             ) { Text("Type text\u2026") }
+                        }
+
+                        AnnotateTool.SHAPES -> {
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                ShapeKind.entries.forEach { kind ->
+                                    FilterChip(
+                                        selected = state.shape == kind,
+                                        onClick = { viewModel.setShape(kind) },
+                                        label = { Text(kind.label) }
+                                    )
+                                }
+                            }
+                            Spacer(Modifier.height(6.dp))
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                PageAnnotator.palette.forEach { argb ->
+                                    Box(
+                                        modifier = Modifier
+                                            .size(26.dp)
+                                            .background(Color(argb), CircleShape)
+                                            .border(
+                                                width = if (argb == state.shapeColor) 3.dp else 1.dp,
+                                                color = if (argb == state.shapeColor) {
+                                                    MaterialTheme.colorScheme.primary
+                                                } else {
+                                                    MaterialTheme.colorScheme.outline
+                                                },
+                                                shape = CircleShape
+                                            )
+                                            .selectable(argb == state.shapeColor) {
+                                                viewModel.setShapeColor(argb)
+                                            }
+                                    )
+                                }
+                            }
+                            Text(
+                                text = "Thickness",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Slider(
+                                value = state.shapeThickness,
+                                onValueChange = { viewModel.setShapeThickness(it) },
+                                valueRange = 0.002f..0.04f
+                            )
                         }
 
                         AnnotateTool.ERASE -> {
@@ -278,6 +326,34 @@ fun AnnotateScreen(
                                     pendingPoint = point
                                     showTextDialog = true
                                 }
+
+                                AnnotateTool.SHAPES -> detectDragGestures(
+                                    onDragStart = { offset ->
+                                        stroke = listOf(offset)
+                                        shapeStart = offset
+                                    },
+                                    onDrag = { change, _ ->
+                                        change.consume()
+                                        stroke = stroke + change.position
+                                    },
+                                    onDragEnd = {
+                                        val start = shapeStart
+                                        val end = stroke.lastOrNull()
+                                        stroke = emptyList()
+                                        shapeStart = null
+                                        if (start != null && end != null) {
+                                            val from = normalize(start, clamp = true)
+                                            val to = normalize(end, clamp = true)
+                                            if (from != null && to != null) {
+                                                viewModel.addShape(from.x, from.y, to.x, to.y)
+                                            }
+                                        }
+                                    },
+                                    onDragCancel = {
+                                        stroke = emptyList()
+                                        shapeStart = null
+                                    }
+                                )
 
                                 else -> detectDragGestures(
                                     onDragStart = { offset ->
@@ -395,6 +471,26 @@ private fun TextDialog(
                     label = { Text("What to write") },
                     modifier = Modifier.fillMaxWidth()
                 )
+
+                // The four things people type on a form, one tap each.
+                Spacer(Modifier.height(6.dp))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    val today = remember {
+                        java.text.SimpleDateFormat("d MMM yyyy", java.util.Locale.getDefault())
+                            .format(java.util.Date())
+                    }
+                    listOf(today, "\u2713", "\u2717", "\u2713 \u2713").forEach { snippet ->
+                        AssistChip(
+                            onClick = { text = if (text.isBlank()) snippet else "$text $snippet" },
+                            label = { Text(snippet) }
+                        )
+                    }
+                }
                 Spacer(Modifier.height(10.dp))
 
                 Text("Font", style = MaterialTheme.typography.labelMedium)

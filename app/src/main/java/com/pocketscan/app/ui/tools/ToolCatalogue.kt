@@ -7,6 +7,7 @@ import androidx.compose.material.icons.filled.BrandingWatermark
 import androidx.compose.material.icons.filled.Business
 import androidx.compose.material.icons.filled.ContentCut
 import androidx.compose.material.icons.filled.FormatListNumbered
+import androidx.compose.material.icons.filled.Highlight
 import androidx.compose.material.icons.filled.CallMerge
 import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.PictureAsPdf
@@ -24,6 +25,7 @@ enum class ToolId {
     PAGE_NUMBERS,
     EXTRACT_PAGES,
     TEXT,
+    MARKS,
     ERASE,
     WATERMARK,
     REMOVE_WATERMARK,
@@ -54,6 +56,12 @@ object ToolCatalogue {
             "Stamp",
             "Company stamp, seal or mark",
             Icons.Filled.Verified
+        ),
+        ToolInfo(
+            ToolId.MARKS,
+            "Highlight & marks",
+            "Highlight, arrows, boxes and circles",
+            Icons.Filled.Highlight
         ),
         ToolInfo(
             ToolId.PAGE_NUMBERS,

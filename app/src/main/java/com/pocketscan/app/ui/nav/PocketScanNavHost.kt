@@ -189,7 +189,7 @@ fun PocketScanNavHost() {
         RecentTools.record(context, tool)
         when (tool) {
             ToolId.SIGNATURE, ToolId.STAMP,
-            ToolId.TEXT, ToolId.ERASE,
+            ToolId.TEXT, ToolId.MARKS, ToolId.ERASE,
             ToolId.WATERMARK, ToolId.REMOVE_WATERMARK -> navController.navigate(Routes.pick(tool))
 
             ToolId.LOGO -> navController.navigate(Routes.LOGO)
@@ -556,6 +556,7 @@ private fun titleFor(tool: ToolId): String = when (tool) {
 
 /** Which editor tab a tile opens. */
 private fun ToolId.annotateTool(): AnnotateTool = when (this) {
+    ToolId.MARKS -> AnnotateTool.SHAPES
     ToolId.ERASE, ToolId.REMOVE_WATERMARK -> AnnotateTool.ERASE
     ToolId.WATERMARK -> AnnotateTool.WATERMARK
     else -> AnnotateTool.TEXT

@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import com.pocketscan.app.data.DocumentRepository
 import com.pocketscan.app.scan.AnnotationOp
 import com.pocketscan.app.scan.PageAnnotator
+import com.pocketscan.app.scan.ShapeKind
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -18,6 +19,7 @@ import java.util.UUID
 /** Which brush the page editor is holding. */
 enum class AnnotateTool(val label: String) {
     TEXT("Text"),
+    SHAPES("Marks"),
     ERASE("Erase"),
     WATERMARK("Watermark")
 }
@@ -40,6 +42,10 @@ class AnnotateViewModel(
         val tool: AnnotateTool = AnnotateTool.TEXT,
         val opacity: Float = 0.35f,
         val tiled: Boolean = true,
+        /** Which mark the Marks tool is holding, and in what colour and thickness. */
+        val shape: ShapeKind = ShapeKind.HIGHLIGHT,
+        val shapeColor: Int = 0xCCFFEB3B.toInt(),
+        val shapeThickness: Float = 0.008f,
         val error: String? = null,
         val busy: Boolean = false,
         val saved: Boolean = false,
@@ -85,6 +91,31 @@ class AnnotateViewModel(
     fun setOpacity(value: Float) = _state.update { it.copy(opacity = value.coerceIn(0.08f, 1f)) }
 
     fun setTiled(tiled: Boolean) = _state.update { it.copy(tiled = tiled) }
+
+    fun setShape(kind: ShapeKind) = _state.update { it.copy(shape = kind) }
+
+    fun setShapeColor(color: Int) = _state.update { it.copy(shapeColor = color) }
+
+    fun setShapeThickness(value: Float) =
+        _state.update { it.copy(shapeThickness = value.coerceIn(0.002f, 0.04f)) }
+
+    /** One finished drag: a highlighter swipe, an arrow, a box or a circle. */
+    fun addShape(startX: Float, startY: Float, endX: Float, endY: Float) {
+        val current = _state.value
+        // A tap (no drag) would otherwise leave an invisible zero-length mark.
+        if (kotlin.math.abs(endX - startX) < 0.004f && kotlin.math.abs(endY - startY) < 0.004f) return
+        push(
+            AnnotationOp.Shape(
+                kind = current.shape,
+                startX = startX.coerceIn(0f, 1f),
+                startY = startY.coerceIn(0f, 1f),
+                endX = endX.coerceIn(0f, 1f),
+                endY = endY.coerceIn(0f, 1f),
+                color = current.shapeColor,
+                thicknessFraction = current.shapeThickness
+            )
+        )
+    }
 
     fun addText(
         text: String,

@@ -90,8 +90,9 @@ fun ToolsScreen(
 
             ToolGroup(title = "Write on the page") {
                 ToolRow(ToolId.SIGNATURE, ToolId.STAMP, onOpenTool)
-                ToolRow(ToolId.TEXT, ToolId.WATERMARK, onOpenTool)
-                ToolRow(ToolId.ERASE, ToolId.REMOVE_WATERMARK, onOpenTool)
+                ToolRow(ToolId.TEXT, ToolId.MARKS, onOpenTool)
+                ToolRow(ToolId.WATERMARK, ToolId.ERASE, onOpenTool)
+                ToolRow(ToolId.REMOVE_WATERMARK, null, onOpenTool)
                 ToolRow(ToolId.LOGO, ToolId.PAGE_NUMBERS, onOpenTool)
 
             }

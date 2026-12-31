@@ -4,10 +4,21 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import android.graphics.RectF
 import android.graphics.Typeface
+import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.max
+import kotlin.math.min
 import kotlin.math.sin
+
+/** The marks that can be drawn as a single [AnnotationOp.Shape]. */
+enum class ShapeKind(val label: String) {
+    HIGHLIGHT("Highlight"),
+    ARROW("Arrow"),
+    RECT("Box"),
+    ELLIPSE("Circle")
+}
 
 /**
  * One edit made on a page. Ops are kept as a list instead of baking them into the bitmap, so
@@ -40,6 +51,23 @@ sealed class AnnotationOp {
         val radiusFraction: Float,
         /** Fat, careful mode used by "Remove watermark". */
         val thorough: Boolean = false
+    ) : AnnotationOp()
+
+    /**
+     * A drawn mark: a highlighter swipe, an arrow, a box or a circle.
+     *
+     * Start and end are the drag's corners in 0..1 page coordinates; every shape is defined by
+     * them, which keeps one op for four tools.
+     */
+    data class Shape(
+        val kind: ShapeKind,
+        val startX: Float,
+        val startY: Float,
+        val endX: Float,
+        val endY: Float,
+        val color: Int,
+        /** Stroke as a fraction of the page width. */
+        val thicknessFraction: Float = 0.008f
     ) : AnnotationOp()
 
     /**
@@ -87,6 +115,7 @@ object PageAnnotator {
                 is AnnotationOp.Watermark -> drawWatermark(canvas, out.width, out.height, op)
                 is AnnotationOp.Text -> drawText(canvas, out.width, out.height, op)
                 is AnnotationOp.Footer -> drawFooter(canvas, out.width, out.height, op)
+                is AnnotationOp.Shape -> drawShape(canvas, out.width, out.height, op)
             }
         }
         return out
@@ -152,6 +181,77 @@ object PageAnnotator {
     }
 
     // -------------------------------------------------------------- watermark
+
+    /** Highlight, arrow, rectangle or ellipse — all from one start/end pair. */
+    private fun drawShape(canvas: Canvas, width: Int, height: Int, op: AnnotationOp.Shape) {
+        val left = min(op.startX, op.endX) * width
+        val right = max(op.startX, op.endX) * width
+        val top = min(op.startY, op.endY) * height
+        val bottom = max(op.startY, op.endY) * height
+
+        val thickness = max(2f, op.thicknessFraction * width)
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = op.color
+            style = Paint.Style.STROKE
+            strokeWidth = thickness
+            strokeCap = Paint.Cap.ROUND
+            strokeJoin = Paint.Join.ROUND
+        }
+
+        when (op.kind) {
+            // A highlighter is a fat, translucent bar rather than a line.
+            ShapeKind.HIGHLIGHT -> {
+                paint.alpha = 110
+                paint.style = Paint.Style.FILL
+                paint.strokeWidth = 0f
+                val band = max(thickness * 3f, (bottom - top))
+                val mid = (top + bottom) / 2f
+                canvas.drawRoundRect(
+                    RectF(left, mid - band / 2f, right, mid + band / 2f),
+                    band / 2f,
+                    band / 2f,
+                    paint
+                )
+            }
+
+            ShapeKind.RECT -> canvas.drawRect(
+                RectF(left, top, max(right, left + thickness), max(bottom, top + thickness)),
+                paint
+            )
+
+            ShapeKind.ELLIPSE -> canvas.drawOval(
+                RectF(left, top, max(right, left + thickness), max(bottom, top + thickness)),
+                paint
+            )
+
+            ShapeKind.ARROW -> {
+                val sx = op.startX * width
+                val sy = op.startY * height
+                val ex = op.endX * width
+                val ey = op.endY * height
+                canvas.drawLine(sx, sy, ex, ey, paint)
+
+                // Head: two short strokes back from the tip, along the line's angle.
+                val angle = atan2((ey - sy).toDouble(), (ex - sx).toDouble())
+                val head = (thickness * 4.5f).toFloat()
+                val spread = Math.toRadians(26.0)
+                val leftAngle = angle + Math.PI - spread
+                val rightAngle = angle + Math.PI + spread
+                canvas.drawLine(
+                    ex, ey,
+                    ex + (head * cos(leftAngle)).toFloat(),
+                    ey + (head * sin(leftAngle)).toFloat(),
+                    paint
+                )
+                canvas.drawLine(
+                    ex, ey,
+                    ex + (head * cos(rightAngle)).toFloat(),
+                    ey + (head * sin(rightAngle)).toFloat(),
+                    paint
+                )
+            }
+        }
+    }
 
     /**
      * Footers are drawn on a faint strip of the page's own paper colour, so the line stays
