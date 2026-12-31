@@ -28,6 +28,7 @@ import androidx.compose.material.icons.filled.OpenInNew
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -61,6 +62,7 @@ import com.pocketscan.app.ui.containerFactory
  * looked at before it goes anywhere, and a scan of prose can easily be two columns wide by
  * accident. Nothing uploads until the button is pressed.
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SheetExportScreen(
     documentId: String,
