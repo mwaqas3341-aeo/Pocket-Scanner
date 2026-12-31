@@ -28,6 +28,9 @@ import androidx.compose.material.icons.filled.TextSnippet
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material.icons.filled.CloudDownload
+import androidx.compose.foundation.shape.RoundedCornerShape
+import com.pocketscan.app.ocr.OcrModel
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -94,6 +97,9 @@ fun OcrScreen(
     val state by viewModel.state.collectAsStateWithLifecycle()
     var tipVisible by remember { mutableStateOf(true) }
     var showRerunWarning by remember { mutableStateOf(false) }
+    // The model lives in Play services now; while it is arriving we say so instead of letting
+    // an empty result look like a failed scan.
+    val modelReady = remember { OcrModel.isReady(context) }
 
     if (showRerunWarning) {
         AlertDialog(
@@ -221,6 +227,36 @@ fun OcrScreen(
                 .fillMaxSize()
                 .padding(padding)
         ) {
+            if (!modelReady) {
+                // Information, not a question. The download is already queued and will happen
+                // on Wi-Fi by itself; saying so is the whole interaction.
+                Surface(
+                    color = MaterialTheme.colorScheme.secondaryContainer,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .padding(horizontal = 16.dp, vertical = 8.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.Top
+                    ) {
+                        Icon(
+                            Icons.Filled.CloudDownload,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                            tint = MaterialTheme.colorScheme.onSecondaryContainer
+                        )
+                        Spacer(Modifier.width(10.dp))
+                        Text(
+                            text = OcrModel.WAITING_MESSAGE,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer
+                        )
+                    }
+                }
+            }
+
             when {
                 state.loading -> {
                     Column(

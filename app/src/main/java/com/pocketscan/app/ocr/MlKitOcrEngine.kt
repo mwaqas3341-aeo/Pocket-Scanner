@@ -1,5 +1,6 @@
 package com.pocketscan.app.ocr
 
+import android.content.Context
 import android.graphics.Bitmap
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.text.Text
@@ -11,15 +12,27 @@ import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
 /**
- * On-device OCR via ML Kit's bundled Latin text recogniser.
- * Works fully offline, no API key, no per-scan cost.
+ * On-device OCR via ML Kit's Latin text recogniser.
+ *
+ * The recogniser comes from **Google Play services** rather than from the APK: the model is
+ * fetched once, silently, on an unmetered connection ([OcrModel]). Everything the recogniser
+ * does still happens on the phone — no API key, no per-scan cost, and no image ever leaves the
+ * device.
  *
  * Want another script? Add the matching artifact and swap the options:
  *   com.google.android.gms:play-services-mlkit-text-recognition-chinese
  *       -> ChineseTextRecognizerOptions.Builder().build()
  *   ...-devanagari / -japanese / -korean
+ *
+ * @param context used to report whether the model has finished arriving; when null the engine
+ *   simply reports whatever ML Kit says.
+ * @param trackModel false while the model download is itself being probed, so a failure is not
+ *   mistaken for "the model is missing" and does not recurse.
  */
-class MlKitOcrEngine : OcrEngine {
+class MlKitOcrEngine(
+    private val context: Context? = null,
+    private val trackModel: Boolean = true
+) : OcrEngine {
 
     override val displayName: String = "ML Kit · on-device"
 
@@ -37,7 +50,15 @@ class MlKitOcrEngine : OcrEngine {
                     }
                 }
                 .addOnFailureListener { error ->
-                    if (continuation.isActive) continuation.resumeWithException(error)
+                    if (!continuation.isActive) return@addOnFailureListener
+                    // A recogniser that has not been downloaded yet is not a broken scan. Say
+                    // what is actually happening instead of "recognition failed".
+                    val missing = trackModel &&
+                        context != null &&
+                        !OcrModel.isReady(context)
+                    continuation.resumeWithException(
+                        if (missing) OcrModelMissingException() else error
+                    )
                 }
         }
 
@@ -74,3 +95,11 @@ class MlKitOcrEngine : OcrEngine {
         runCatching { recognizer.close() }
     }
 }
+
+/**
+ * Thrown while the recogniser is still being fetched by Google Play services.
+ *
+ * The message is meant for the user: it explains the wait and makes clear that nothing is lost —
+ * the scan, its pages and every export still work, only the searchable text waits.
+ */
+class OcrModelMissingException : IllegalStateException(OcrModel.WAITING_MESSAGE)

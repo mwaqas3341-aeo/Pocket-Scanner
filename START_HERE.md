@@ -321,6 +321,21 @@ into Sheets with one tap.
 
 ---
 
+**The app got much smaller.** The download used to be 62.5 MB. Nearly all of that was not your
+app: it was Google's text-recognition engine (37 MB), x86 libraries for emulators (21 MB), and
+code that had never been shrunk (58 MB before shrinking). The engine now comes from Google Play
+services, so the APK is a fraction of the size and every future update is too.
+
+**Nothing asks you to download anything.** The text reader fetches itself once, in the
+background, **on Wi-Fi only** — it will not touch your mobile data. New app versions do the same:
+they download themselves on Wi-Fi, resume if interrupted, and you get one notification when the
+update is ready to install. You can keep scanning (or close the app) while it happens.
+
+**If text search says it is not ready yet,** that is the one-time model download still on its
+way. Wait for Wi-Fi; no action needed.
+
+---
+
 ## How to ask me for help (so I can fix it in one shot)
 
 Paste **three things**:

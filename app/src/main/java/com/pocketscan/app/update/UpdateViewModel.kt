@@ -89,6 +89,11 @@ class UpdateViewModel(private val context: Context) : ViewModel() {
             prefs.edit().putLong(KEY_LAST_CHECK, System.currentTimeMillis()).apply()
 
             val newer = info != null && VersionCompare.isNewer(info.versionName, BuildConfig.VERSION_NAME)
+
+            // Start the download by itself. No dialog, no "download now?", no asking twice for
+            // the same release: the job waits for Wi-Fi and gets on with it. The prompt below is
+            // only ever there to *tell* the user something new has arrived.
+            if (newer) autoDownload(info)
             val skipped = prefs.getString(KEY_SKIPPED_VERSION, null)
 
             // A manual check ignores "Later": if the user explicitly asks, they get an answer.
@@ -111,6 +116,21 @@ class UpdateViewModel(private val context: Context) : ViewModel() {
                 )
             }
         }
+    }
+
+    /**
+     * Downloads a new release without being asked, once per version.
+     *
+     * The record is kept in preferences so re-opening the app does not queue the job again —
+     * WorkManager would ignore it anyway, but remembering it also means a failed attempt is not
+     * retried on every launch. The job itself is Wi-Fi-only and resumes where it stopped.
+     */
+    private fun autoDownload(info: UpdateInfo) {
+        if (info.downloadUrl.isNullOrBlank()) return
+        if (UpdateDownloads.isReady(context, info.versionName)) return
+        if (prefs.getString(KEY_AUTO_VERSION, null) == info.versionName) return
+        prefs.edit().putString(KEY_AUTO_VERSION, info.versionName).apply()
+        UpdateDownloads.enqueue(context, info)
     }
 
     /**
@@ -263,6 +283,7 @@ class UpdateViewModel(private val context: Context) : ViewModel() {
 
     private companion object {
         const val KEY_LAST_CHECK = "last_check"
+        const val KEY_AUTO_VERSION = "auto_version"
         const val KEY_SKIPPED_VERSION = "skipped_version"
         const val CHECK_INTERVAL_MS = 30 * 60 * 1000L // 30 minutes
         const val CHECKING_MESSAGE = "Checking for updates from the developer…"

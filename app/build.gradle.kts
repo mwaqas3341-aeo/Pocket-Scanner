@@ -6,8 +6,8 @@ plugins {
 }
 
 // Version can be overridden by CI: ./gradlew assembleRelease -PpsVersionName=1.1.0 -PpsVersionCode=7
-val appVersionName: String = (project.findProperty("psVersionName") as String?) ?: "1.17.0"
-val appVersionCode: Int = ((project.findProperty("psVersionCode") as String?) ?: "32").toIntOrNull() ?: 1
+val appVersionName: String = (project.findProperty("psVersionName") as String?) ?: "1.18.0"
+val appVersionCode: Int = ((project.findProperty("psVersionCode") as String?) ?: "33").toIntOrNull() ?: 1
 
 // Release signing: enabled automatically when a keystore is present.
 //   CI  -> decodes secrets.KEYSTORE_BASE64 to keystore/release.jks and sets PS_KEYSTORE_PATH
@@ -31,6 +31,15 @@ android {
         // Used by the in-app updater to find new releases.
         buildConfigField("String", "GITHUB_OWNER", "\"mwaqas3341-aeo\"")
         buildConfigField("String", "GITHUB_REPO", "\"Pocket-Scanner\"")
+
+        /*
+         * Only the two architectures real phones have. The previous APK carried x86 and x86_64
+         * libraries as well — 21 MB of code for emulators that nobody installs a scanner on.
+         * Dropping them makes every future update a fifth smaller before any other change.
+         */
+        ndk {
+            abiFilters += listOf("arm64-v8a", "armeabi-v7a")
+        }
     }
 
     signingConfigs {
@@ -46,8 +55,15 @@ android {
 
     buildTypes {
         release {
-            isMinifyEnabled = false
-            isShrinkResources = false
+            /*
+             * R8 was switched off, which is why the released APK was 62 MB: 58 MB of it was
+             * unminified bytecode, including every Material icon that ships with
+             * material-icons-extended. Shrinking keeps only what the app actually calls and
+             * strips unused resources. The keep rules for ML Kit, PDFBox and BouncyCastle are in
+             * proguard-rules.pro.
+             */
+            isMinifyEnabled = true
+            isShrinkResources = true
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
@@ -94,6 +110,13 @@ android {
             excludes += "/META-INF/LICENSE*"
             excludes += "/META-INF/NOTICE*"
             excludes += "/META-INF/*.kotlin_module"
+            /*
+             * BouncyCastle (pulled in by PDFBox) ships ~7 MB of .properties files that are
+             * test vectors for post-quantum algorithms the app never asks for. They are data
+             * files, not code, so dropping them cannot break the AES encryption we do use.
+             */
+            excludes += "org/bouncycastle/**/*.properties"
+            excludes += "org/bouncycastle/pqc/**"
         }
     }
 }
@@ -128,7 +151,12 @@ dependencies {
     implementation(libs.androidx.camera.lifecycle)
     implementation(libs.androidx.camera.view)
 
-    implementation(libs.mlkit.text.recognition)
+    /*
+     * Unbundled text recognition: the recogniser and its model come from Google Play services
+     * (~260 KB here instead of ~4 MB per ABI, plus the model itself). The model is fetched once,
+     * silently, on an unmetered connection — see ocr/OcrModel.kt.
+     */
+    implementation(libs.play.services.mlkit.text.recognition)
     // PDF encryption: Android's own PdfDocument cannot put a password on a file
     implementation(libs.pdfbox)
     // Google sign-in for the Drive backup — requests only the drive.appdata scope

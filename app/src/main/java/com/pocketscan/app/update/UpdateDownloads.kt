@@ -76,8 +76,9 @@ object UpdateDownloads {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY_VERSION, null)
 
     /**
-     * Queues the download. `KEEP` means tapping "Update now" twice cannot start two downloads;
-     * the running one is reused instead.
+     * Queues the download. `KEEP` means it can be started from two places — the automatic
+     * check and the "Update now" button — without ever running twice; the Wi-Fi constraint means
+     * it simply waits until the phone is on an unmetered network.
      */
     fun enqueue(context: Context, info: UpdateInfo) {
         val url = info.downloadUrl
@@ -93,7 +94,12 @@ object UpdateDownloads {
             )
             .setConstraints(
                 Constraints.Builder()
-                    .setRequiredNetworkType(NetworkType.CONNECTED)
+                    /*
+                     * Wi-Fi only. An update is never urgent enough to spend someone's mobile
+                     * data on, and the user asked for exactly this: downloads happen on their
+                     * Wi-Fi, by themselves, in the background.
+                     */
+                    .setRequiredNetworkType(NetworkType.UNMETERED)
                     .build()
             )
             .addTag(workName(info.versionName))

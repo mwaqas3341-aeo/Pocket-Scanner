@@ -16,5 +16,9 @@ class PocketScanApp : Application() {
         ExportCentre.ensureChannel(this)
         // The PDF library needs its resources unpacked before the first protected export.
         runCatching { com.pocketscan.app.scan.PdfProtector.init(this) }
+
+        // The text model lives in Play services now and is fetched exactly once, silently, on
+        // Wi-Fi only. Queueing it here means every user has it without ever being asked.
+        runCatching { com.pocketscan.app.ocr.OcrModel.schedule(this) }
     }
 }

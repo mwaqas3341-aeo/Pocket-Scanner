@@ -50,6 +50,17 @@ jobs:
       - name: Assemble debug APK
         run: ./gradlew --no-daemon assembleDebug
 
+      # R8 only runs in a release build, so this is the step that catches a keep-rule
+      # mistake or a shrinker error *before* a tag is pushed. Signed with the debug key when
+      # no keystore secret is present, so it needs no credentials.
+      - name: Assemble release APK (R8 + resource shrinking)
+        run: ./gradlew --no-daemon assembleRelease
+
+      - name: Report APK size
+        run: |
+          ls -la app/build/outputs/apk/release/*.apk || true
+          du -h app/build/outputs/apk/release/*.apk || true
+
       - name: Upload the testable APK
         uses: actions/upload-artifact@v4
         with:

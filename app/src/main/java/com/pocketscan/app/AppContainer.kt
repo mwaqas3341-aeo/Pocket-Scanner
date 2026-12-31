@@ -40,7 +40,8 @@ class AppContainer(val context: Context) {
     val pdfExporter: PdfExporter by lazy { PdfExporter(appContext) }
     val database: AppDatabase by lazy { AppDatabase.get(appContext) }
 
-    val ocrEngine: OcrEngine by lazy { MlKitOcrEngine() }
+    /** The recogniser reports whether Play services has delivered the model yet. */
+    val ocrEngine: OcrEngine by lazy { MlKitOcrEngine(appContext) }
 
     /** Saved stamps and signatures (files, not rows — no schema change needed). */
     val stampStore: StampStore by lazy { StampStore(appContext) }

@@ -46,6 +46,16 @@
         </activity>
 
         <!--
+          Tells Play services which on-demand module this app needs. When the app is installed
+          from the Play Store the model is fetched with the install; when it is side-loaded
+          (as here) the WorkManager job in ocr/OcrModel.kt fetches it on Wi-Fi. Either way the
+          user is never asked anything.
+        -->
+        <meta-data
+            android:name="com.google.mlkit.vision.DEPENDENCIES"
+            android:value="ocr" />
+
+        <!--
           WorkManager runs the update download as a foreground job. Android 14 requires the
           service to declare *why* it is in the foreground, and lint rightly fails the release
           build without it — a data download is a "dataSync" job.
