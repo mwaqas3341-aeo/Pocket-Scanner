@@ -33,8 +33,11 @@ class DocumentViewModel(
      * Work runs here rather than in [viewModelScope] so leaving the screen — to WhatsApp, to
      * the gallery — does not cancel an export halfway through.
      */
-    private val workScope: CoroutineScope = viewModelScope
+    private val workScope: CoroutineScope? = null
 ) : ViewModel() {
+
+    /** Where exports run: the app-wide scope when one was given, else this screen's. */
+    private val scope: CoroutineScope get() = workScope ?: viewModelScope
 
     data class UiState(
         val busy: Boolean = false,
@@ -107,7 +110,7 @@ class DocumentViewModel(
      */
     fun exportSearchablePdf(quality: ShareQuality = ShareQuality.EXCELLENT) {
         if (_uiState.value.busy) return
-        workScope.launch {
+        scope.launch {
             _uiState.value = UiState(busy = true, status = "Preparing pages…")
             try {
                 val file = repository.exportSearchablePdf(documentId, ocrEngine, quality) { progress ->
@@ -180,7 +183,7 @@ class DocumentViewModel(
      */
     fun exportProtectedPdf(password: String) {
         if (_uiState.value.busy) return
-        workScope.launch {
+        scope.launch {
             _uiState.value = UiState(busy = true, status = "Preparing pages…")
             try {
                 val plain = repository.exportSearchablePdf(
@@ -231,7 +234,7 @@ class DocumentViewModel(
      */
     fun saveToGallery(quality: ShareQuality = ShareQuality.BEST) {
         if (_uiState.value.busy) return
-        workScope.launch {
+        scope.launch {
             _uiState.value = UiState(busy = true, status = "Preparing pages…")
             try {
                 val staged = repository.stageGalleryPages(documentId, quality, ocrEngine) { progress ->

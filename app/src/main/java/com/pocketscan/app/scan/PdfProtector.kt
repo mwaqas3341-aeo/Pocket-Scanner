@@ -48,7 +48,16 @@ object PdfProtector {
         require(source.exists()) { "The PDF was not built" }
 
         PDDocument.load(source).use { document ->
-            val permissions = AccessPermission()
+            val permissions = AccessPermission().apply {
+                // Reading, printing and copy/paste stay allowed; editing does not. The setters
+                // are called explicitly because PDFBox's primitive getters/setters do not form
+                // a Kotlin property.
+                setCanPrint(true)
+                setCanExtractContent(true)
+                setCanModifyAnnotations(false)
+                setCanModify(false)
+                setCanFillInForm(false)
+            }
             val policy = StandardProtectionPolicy(
                 password + "#owner",
                 password,
@@ -56,10 +65,6 @@ object PdfProtector {
             ).apply {
                 // 128-bit AES is readable by every PDF viewer people actually use.
                 encryptionKeyLength = 128
-                permissions.canPrint = true
-                permissions.canExtractContent = true
-                permissions.canModifyAnnotations = false
-                permissions.canModify = false
             }
             document.protect(policy)
             target.parentFile?.mkdirs()
