@@ -126,7 +126,7 @@ fun PocketScanNavHost() {
 
     val updateViewModel: UpdateViewModel = viewModel(
         factory = containerFactory<UpdateViewModel> { container ->
-            UpdateViewModel(container.context)
+            UpdateViewModel(container.context, container.updatePreferences)
         }
     )
     val updateState by updateViewModel.state.collectAsStateWithLifecycle()

@@ -80,7 +80,7 @@ object UpdateDownloads {
      * check and the "Update now" button — without ever running twice; the Wi-Fi constraint means
      * it simply waits until the phone is on an unmetered network.
      */
-    fun enqueue(context: Context, info: UpdateInfo) {
+    fun enqueue(context: Context, info: UpdateInfo, allowMetered: Boolean = false) {
         val url = info.downloadUrl
         rememberVersion(context, info.versionName)
         if (url.isNullOrBlank()) return
@@ -95,11 +95,13 @@ object UpdateDownloads {
             .setConstraints(
                 Constraints.Builder()
                     /*
-                     * Wi-Fi only. An update is never urgent enough to spend someone's mobile
-                     * data on, and the user asked for exactly this: downloads happen on their
-                     * Wi-Fi, by themselves, in the background.
+                     * Unmetered unless the person has explicitly agreed to mobile data
+                     * (Profile → Updates → "Use mobile data"). An update is never urgent
+                     * enough to spend someone's data without being asked.
                      */
-                    .setRequiredNetworkType(NetworkType.UNMETERED)
+                    .setRequiredNetworkType(
+                        if (allowMetered) NetworkType.CONNECTED else NetworkType.UNMETERED
+                    )
                     .build()
             )
             .addTag(workName(info.versionName))

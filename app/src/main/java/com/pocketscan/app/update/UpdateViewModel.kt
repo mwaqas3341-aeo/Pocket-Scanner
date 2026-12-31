@@ -7,6 +7,7 @@ import android.widget.Toast
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.pocketscan.app.BuildConfig
+import com.pocketscan.app.data.UpdatePreferences
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -43,7 +44,14 @@ sealed interface DownloadState {
  *   refuses.
  * * Failures are silent: no update server reachable simply means no prompt.
  */
-class UpdateViewModel(private val context: Context) : ViewModel() {
+class UpdateViewModel(
+    private val context: Context,
+    /**
+     * The choices from Profile → Updates. Null means "the defaults", which keeps the older
+     * call sites (and previews) working.
+     */
+    private val settings: UpdatePreferences? = null
+) : ViewModel() {
 
     data class UiState(
         val checking: Boolean = false,
@@ -64,6 +72,8 @@ class UpdateViewModel(private val context: Context) : ViewModel() {
 
     /** Called when the app UI starts and every time it returns to the foreground. */
     fun checkIfDue() {
+        // "Check automatically" off means exactly that — a manual check still works.
+        if (settings?.shouldAutoCheck == false) return
         val lastCheck = prefs.getLong(KEY_LAST_CHECK, 0L)
         if (System.currentTimeMillis() - lastCheck < CHECK_INTERVAL_MS) return
         check(manual = false)
@@ -126,11 +136,13 @@ class UpdateViewModel(private val context: Context) : ViewModel() {
      * retried on every launch. The job itself is Wi-Fi-only and resumes where it stopped.
      */
     private fun autoDownload(info: UpdateInfo) {
+        // Downloading without being asked is a separate permission from checking.
+        if (settings?.shouldAutoDownload == false) return
         if (info.downloadUrl.isNullOrBlank()) return
         if (UpdateDownloads.isReady(context, info.versionName)) return
         if (prefs.getString(KEY_AUTO_VERSION, null) == info.versionName) return
         prefs.edit().putString(KEY_AUTO_VERSION, info.versionName).apply()
-        UpdateDownloads.enqueue(context, info)
+        UpdateDownloads.enqueue(context, info, allowMetered = settings?.allowsMetered == true)
     }
 
     /**
@@ -219,7 +231,9 @@ class UpdateViewModel(private val context: Context) : ViewModel() {
         }
 
         installWhenDone = true
-        UpdateDownloads.enqueue(context, info)
+        // Pressing "Update now" is itself consent to fetch the file — but the mobile-data
+        // question is still the user's, so the same preference applies.
+        UpdateDownloads.enqueue(context, info, allowMetered = settings?.allowsMetered == true)
         observeDownload(info.versionName)
     }
 

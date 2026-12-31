@@ -13,6 +13,7 @@ import com.pocketscan.app.backup.DriveAuth
 import com.pocketscan.app.backup.DriveBackupManager
 import com.pocketscan.app.data.AppearancePreferences
 import com.pocketscan.app.data.NamePreferences
+import com.pocketscan.app.data.UpdatePreferences
 import com.pocketscan.app.logo.AutoLogo
 import com.pocketscan.app.logo.LogoPreferences
 import com.pocketscan.app.stamp.StampStore
@@ -63,6 +64,9 @@ class AppContainer(val context: Context) {
     val driveBackup: DriveBackupManager by lazy {
         DriveBackupManager(appContext, repository, driveApi, stampStore, logoPreferences)
     }
+
+    /** What the update system is allowed to do, as chosen in Profile. */
+    val updatePreferences: UpdatePreferences by lazy { UpdatePreferences(appContext) }
 
     /** Light / dark / follow the phone. */
     val appearance: AppearancePreferences by lazy { AppearancePreferences(appContext) }

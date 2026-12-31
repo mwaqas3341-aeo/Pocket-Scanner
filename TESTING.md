@@ -1,0 +1,180 @@
+# PocketScan — test plan
+
+**Version under test:** 1.19.0 (versionCode 34)
+**APK:** https://github.com/mwaqas3341-aeo/Pocket-Scanner/releases/latest
+**Machine-readable index:** [`TESTING-MANIFEST.json`](TESTING-MANIFEST.json)
+**Time needed:** about 45 minutes for the whole list, or 10 minutes for the "smoke" tests (marked 🔥).
+
+## How to run this
+
+1. Install the APK. Android will ask once to allow installing from your browser/Files app.
+2. Work down the list. Every test is **steps → what should happen**. If what you see differs,
+   that test **fails**.
+3. Record the result in the manifest (or just tell the developer): test id, ✅/❌, phone model,
+   Android version, and one sentence of what happened instead.
+4. Do the 🔥 tests first. If any of them fail, stop and report — nothing else is worth testing yet.
+
+**What to report when something fails**
+
+```
+Test:        C-04 (crop corners follow the page)
+Phone:       Samsung A52, Android 13
+Expected:    all four corners land on the paper edge
+Actual:      bottom-left corner sits inside the page, ~2 cm short
+Screenshot:  (optional) build/Logcat text if you have it
+```
+
+**Two behaviours that are on purpose, not bugs**
+
+* Text you add **before** re-cropping a page disappears with the old crop. Add text after cropping.
+* The first time text recognition is used, the model may still be downloading (Wi-Fi, once, in the
+  background). The Extract-text screen says so. It is not a failure.
+
+---
+
+## A. Install, first run, updates
+
+| ID | 🔥 | Test | Steps | Expected |
+|----|---|------|-------|----------|
+| A-01 | 🔥 | Install | Install the APK on a real phone | App opens to Home with four bottom tabs: Home, Drive, Tools, Profile |
+| A-02 | 🔥 | First-run card | Fresh install, open Home | An introduction card appears once; "Got it" dismisses it for good (relaunch to confirm it stays gone) |
+| A-03 |  | Version | Profile → bottom of screen | "PocketScan v1.19.0" |
+| A-04 | 🔥 | Update check (manual) | Profile → **Check now** | A message: either "you are on the latest version" or a newer version with a size |
+| A-05 |  | Auto-check switch | Profile → Updates → turn **Check for new versions** off, relaunch | No automatic check happens; **Check now** still works |
+| A-06 |  | Auto-download on Wi-Fi | With checking and downloading on, and on Wi-Fi, wait for a release | A download starts by itself; one "ready to install" notification appears — no repeated prompts |
+| A-07 | 🔥 | Mobile-data consent | Profile → Updates → turn **Use mobile data** on | A dialog explains the ~8 MB cost first; cancelling leaves it off and it must stay off after relaunch |
+| A-08 |  | Mobile data really off | Turn mobile data on, Wi-Fi off, trigger an update | The download waits; it does **not** consume mobile data |
+| A-09 |  | Share the app | Profile → **Share app** | Share sheet opens with a message and the releases link |
+
+## B. Capture and crop
+
+| ID | 🔥 | Test | Steps | Expected |
+|----|---|------|-------|----------|
+| B-01 | 🔥 | Ask single or batch | Home → Scan | A sheet asks single / batch / gallery one / gallery several / PDF file |
+| B-02 | 🔥 | Single page | Choose "Camera · single page", shoot one photo | Straight to the crop editor; **no** second shot is requested |
+| B-03 |  | Batch | Choose "Camera · batch", shoot 3 pages | Camera stays open; each shot is added; the crop editor then walks the pages one at a time |
+| B-04 |  | Live border guide | In the viewfinder tap the crop-frame icon, point at a sheet on a desk | A blue outline follows the paper, sitting **on** the paper, not offset from it |
+| B-05 | 🔥 | Auto-crop accuracy | Photograph a white page on a white desk at a slight angle | All four corners are on the page edge; the result looks rectangular |
+| B-06 |  | Manual corners | Drag a corner in the crop editor | The quad follows the finger; the preview updates |
+| B-07 |  | Filters | Try Original / Colour / Grey / B&W / Sharpen | Each visibly changes the page; B&W makes text crisper |
+| B-08 |  | Manual adjustments | Move brightness / contrast / detail | The preview changes; the choice survives leaving and reopening the page |
+| B-09 |  | Rotate | Rotate 90° twice | Page returns upright and is saved that way |
+| B-10 |  | Reset | Rotate/filter, then "Reset" | Page returns to the untouched original |
+
+## C. Document screen
+
+| ID | 🔥 | Test | Steps | Expected |
+|----|---|------|-------|----------|
+| C-01 | 🔥 | Pages appear | Finish a 3-page scan | Document screen lists 3 page thumbnails |
+| C-02 |  | Add more | "Add" → camera | New pages append to the same document |
+| C-03 |  | Reorder | ⋮ → Reorder pages → move page 3 to the top | Order changes and is kept after reopening |
+| C-04 |  | Insert blank | Page ⋮ → Insert blank page after | A white page appears in that position |
+| C-05 |  | Duplicate | Page ⋮ → Duplicate page | A copy appears next to it |
+| C-06 |  | Delete page | Page ⋮ → Delete page | Page disappears; the count drops by one |
+| C-07 |  | Rename | ⋮ → Rename → new name | New name shows on Home and in Drive files after the next backup |
+| C-08 |  | Viewer | Page ⋮ → View full screen → swipe, pinch | Pages swipe, zoom works, no crash |
+
+## D. Page tools — text, marks, erase, watermark
+
+| ID | 🔥 | Test | Steps | Expected |
+|----|---|------|-------|----------|
+| D-01 | 🔥 | Add text | Tools → Text → pick a page → tap the page → type → ✔ | Text appears where tapped; **the page keeps it after leaving** |
+| D-02 | 🔥 | Text survives back button | Add text, then press the **back arrow instead of ✔** | The text is still there (this used to be a bug) |
+| D-03 |  | Fonts | Open the font picker | 14 families, each visibly different |
+| D-04 |  | Colours | Pick each of the 8 ink colours | Text renders in that colour |
+| D-05 |  | Bold / italic / size | Toggle each | The text changes accordingly |
+| D-06 |  | Undo / redo | Add three texts, undo twice, redo once | Exactly one text comes back |
+| D-07 |  | Highlights and marks | Tools → Highlight & marks → drag a swipe, an arrow, a box, a circle | All four draw in the chosen colour and thickness |
+| D-08 |  | Erase | Tools → Erase → brush over a smudge | The smudge goes and the patch looks like the surrounding paper, not a white blob |
+| D-09 |  | Watermark | Tools → Watermark → type, set transparency, tiled on | Text repeats across the page at that opacity |
+| D-10 |  | Remove watermark | Tools → Remove watermark → brush over it | It is painted out; surrounding paper is untouched |
+
+## E. Stamps, signatures, logo
+
+| ID | 🔥 | Test | Steps | Expected |
+|----|---|------|-------|----------|
+| E-01 | 🔥 | Signature from camera | Tools → Signature → photograph a signature on white paper | Background is cut away; the saved mark sits on a transparent background |
+| E-02 |  | Stamp on a page | Tools → Stamp → pick a page → place and size → apply | The stamp is flattened into the page and appears in the exported PDF |
+| E-03 |  | Signature persists | Force-close the app, reopen Tools → Signature | The signature is still in the list |
+| E-04 |  | Signature in Drive | With Drive connected, run a backup, then restore on a second phone (or after clearing the app) | The signature comes back |
+| E-05 |  | Logo, any corner | Tools → Logo → pick a logo → bottom-right → apply to a scan | Logo appears in that corner of **every** page |
+| E-06 |  | Logo background removal | Import a logo photographed on a wooden desk, keep "Remove the background" on | Only the artwork is placed; no wooden rectangle |
+| E-07 |  | Remove background again | After using the logo, tap "Remove background again" | The cut-out is regenerated from the original photo |
+| E-08 |  | Auto-logo | Logo screen → "Add it automatically to every new scan" on, then scan a new page | The logo is applied when the crop is saved, with no trip to Tools. Setting survives relaunch |
+
+## F. Page numbers, extract, split, ID card, merge, PDF import
+
+| ID | 🔥 | Test | Steps | Expected |
+|----|---|------|-------|----------|
+| F-01 |  | Page numbers | Tools → Page numbers → "Page N of M", centre, apply | Footer on every page, correct count |
+| F-02 |  | Extract pages | Tools → Extract pages → pick 2 of 4 pages | A new document with exactly those 2 pages; the original is unchanged |
+| F-03 |  | Split spread | Tools → Split spread → pick a photo of an open book → split | Two pages; the spine-overlap slider keeps the inner words |
+| F-04 |  | ID card | Tools → ID card → pick front and back | One A4 page with both sides at 85.6 × 54 mm proportions, framed and stacked |
+| F-05 |  | Merge | Tools → Merge → pick two scans → merge | One document in the order chosen |
+| F-06 |  | Import PDF | Home → Scan → PDF file → pick a PDF → import pages 1–2 | Two pages added at scan resolution and readable |
+
+## G. Text recognition and text editing (the one that used to lose edits)
+
+| ID | 🔥 | Test | Steps | Expected |
+|----|---|------|-------|----------|
+| G-01 | 🔥 | Model download state | Fresh install, immediately open a scan → ⋮ → Extract text | Either text appears, or a blue card says the reader is downloading over Wi-Fi. **No** silent blank page |
+| G-02 | 🔥 | Model arrives | Stay on Wi-Fi a few minutes, reopen Extract text | Real text for the page |
+| G-03 | 🔥 | Edit text | Tap the text, change a word, wait 2 seconds, go back, reopen | The change is still there |
+| G-04 | 🔥 | Edit survives a fast exit | Change a word and immediately press back | The change is still there |
+| G-05 | 🔥 | Delete text stays deleted | Clear a page's text entirely, go back, reopen | The page is still empty — OCR must not refill it |
+| G-06 |  | Edit survives a re-crop | Correct the text, then crop & filter the same page | The correction is still there |
+| G-07 |  | Edit survives a stamp | Correct the text, then add a stamp to that page | The correction is still there |
+| G-08 |  | "Read again" warns | Tap the refresh icon in Extract text | A dialog warns it will replace hand edits, with "Keep my text" as the safe answer |
+| G-09 |  | Search uses the correction | Correct a distinctive word, go Home, search that word | The scan is found; searching the *old* word finds nothing |
+
+## H. Exports
+
+| ID | 🔥 | Test | Steps | Expected |
+|----|---|------|-------|----------|
+| H-01 | 🔥 | Searchable PDF | ⋮ → Searchable PDF → pick a size → save/share | A PDF opens; text can be selected, copied and found with search |
+| H-02 |  | PDF quality options | Repeat with Good / Best / Excellent | File size and sharpness increase with quality |
+| H-03 | 🔥 | Password PDF | ⋮ → Protect PDF with a password → type twice → Lock and share | The file asks for that password in a PDF reader, and the text is still selectable inside |
+| H-04 |  | Password mismatch | Type two different passwords | The Lock button stays disabled |
+| H-05 |  | JPG + text | ⋮ → Images + text (JPG) | One JPG per page plus a `.txt`; sharing them works |
+| H-06 |  | Save to gallery | ⋮ → Save pages to gallery | The images appear in the phone's gallery |
+| H-07 |  | Export survives leaving | Start a PDF export, immediately leave the app | A progress notification appears; the file still arrives |
+| H-08 |  | Table → Google Sheets | Tools → Table to Sheets → pick an invoice photo | A preview of rows/columns; "Create the Google Sheet" makes a spreadsheet in the PocketScan Drive folder that opens in Sheets |
+| H-09 |  | Prose is refused | Same, with a page of plain paragraphs | "No table found" — it must not upload a one-column sheet |
+
+## I. Google Drive
+
+| ID | 🔥 | Test | Steps | Expected |
+|----|---|------|-------|----------|
+| I-01 | 🔥 | Connect | Profile → Drive backup → Connect | Google sign-in completes; the **account email** is shown |
+| I-02 |  | Diagnose | Backup screen → Diagnose | Reports the granted scopes and flags a missing `drive.appdata` |
+| I-03 | 🔥 | Backup + restore | Back up, then restore on a clean install | Scans, page text and marks come back |
+| I-04 |  | Automatic backup | Turn automatic backup on, scan something, wait | It uploads by itself |
+| I-05 |  | Drive files tab | Bottom tab **Drive** (second) | Every uploaded file, with name, date, size and a **thumbnail** |
+| I-06 | 🔥 | Open before deleting | Tap a file in the Drive tab | It opens/previews before you can delete it |
+| I-07 | 🔥 | Delete from Drive | Delete a file in the Drive tab | It disappears from Drive; the phone copy is untouched |
+| I-08 |  | Rename in Drive | Rename a file in the Drive tab | Drive shows the new name |
+| I-09 |  | Trash agrees with Drive | Delete a scan permanently, empty the trash | Its Drive archive is gone too |
+| I-10 |  | Folders | Create a folder, scan into it, back up | The folder exists in Drive with the scan inside |
+
+## J. Home, naming, trash, appearance
+
+| ID | 🔥 | Test | Steps | Expected |
+|----|---|------|-------|----------|
+| J-01 | 🔥 | Bottom tabs | Look at any main screen | Four tabs, always visible: Home, Drive, Tools, Profile |
+| J-02 |  | Search | Search a word that is on a page | Matching scans appear |
+| J-03 |  | Naming | Profile → File naming → numbered series, prefix "Invoice" | New scans are named Invoice 001, 002, … |
+| J-04 |  | Trash | Delete a scan | It moves to Trash, not gone; restore brings it back |
+| J-05 |  | 30-day rule | Trash screen text | Explains that items are kept 30 days |
+| J-06 | 🔥 | Theme | Profile → Theme → Always dark, then Always light | The whole app repaints immediately, including after relaunch |
+| J-07 |  | Font scale | Phone settings → font size largest, reopen the app | Nothing is clipped or overlapping |
+| J-08 |  | Empty states | Open Home, Drive and Trash with no data | Sensible empty messages, no crashes |
+
+---
+
+## Version history of this plan
+
+| App version | Change to the plan |
+|-------------|--------------------|
+| 1.19.0 | Added A-05 to A-08 (auto-check / auto-download / mobile-data consent) and A-09 (share) |
+| 1.18.0 | Added G-01/G-02 (model download), A-07 style data consent, size check |
+| 1.17.0 | Added D-02 (text survives back), G-03 to G-09 (edits survive), H-08/H-09 (Sheets), J-06 (theme) |

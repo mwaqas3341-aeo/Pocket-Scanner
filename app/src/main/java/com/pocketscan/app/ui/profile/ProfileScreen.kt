@@ -30,6 +30,9 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material.icons.filled.Share
+import com.pocketscan.app.util.Promo
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.RadioButton
@@ -73,6 +76,7 @@ fun ProfileScreen(
     onSelectTab: (HomeTab) -> Unit
 ) {
     val container = currentContainer()
+    val context = LocalContext.current
 
     val backupViewModel: BackupViewModel = viewModel(
         key = "backup-profile",
@@ -83,6 +87,10 @@ fun ProfileScreen(
     val backupState by backupViewModel.state.collectAsStateWithLifecycle()
 
     var showAppearance by remember { mutableStateOf(false) }
+    var showMeteredConsent by remember { mutableStateOf(false) }
+    val autoCheck by container.updatePreferences.autoCheck.collectAsStateWithLifecycle()
+    val autoDownload by container.updatePreferences.autoDownload.collectAsStateWithLifecycle()
+    val allowMetered by container.updatePreferences.allowMetered.collectAsStateWithLifecycle()
     val appearance by container.appearance.mode.collectAsStateWithLifecycle()
     var documentCount by remember { mutableStateOf(0) }
     var pageCount by remember { mutableStateOf(0) }
@@ -348,6 +356,98 @@ fun ProfileScreen(
 
             Spacer(Modifier.height(20.dp))
 
+            // ---- updates and sharing
+            Text(
+                "Updates",
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(start = 4.dp, bottom = 8.dp)
+            )
+            Surface(
+                shape = RoundedCornerShape(18.dp),
+                color = MaterialTheme.colorScheme.surface,
+                tonalElevation = 1.dp,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(Modifier.padding(vertical = 4.dp)) {
+                    SwitchRow(
+                        title = "Check for new versions",
+                        subtitle = "Looks at the developer's release page by itself",
+                        checked = autoCheck,
+                        onCheckedChange = { container.updatePreferences.setAutoCheck(it) }
+                    )
+                    HorizontalDivider(Modifier.padding(horizontal = 16.dp))
+                    SwitchRow(
+                        title = "Download them in the background",
+                        subtitle = "On Wi-Fi only, so it never starts a download you have to watch",
+                        checked = autoDownload,
+                        enabled = autoCheck,
+                        onCheckedChange = { container.updatePreferences.setAutoDownload(it) }
+                    )
+                    HorizontalDivider(Modifier.padding(horizontal = 16.dp))
+                    SwitchRow(
+                        title = "Use mobile data",
+                        subtitle = if (allowMetered) {
+                            "Updates may also download on your mobile data"
+                        } else {
+                            "Off — updates wait for Wi-Fi, so no data is ever spent"
+                        },
+                        checked = allowMetered,
+                        enabled = autoDownload,
+                        onCheckedChange = { wanted ->
+                            // Turning this ON costs the user money if they did not mean it, so
+                            // it is the one switch here that asks first.
+                            if (wanted) showMeteredConsent = true
+                            else container.updatePreferences.setAllowMetered(false)
+                        }
+                    )
+                }
+            }
+
+            if (showMeteredConsent) {
+                AlertDialog(
+                    onDismissRequest = { showMeteredConsent = false },
+                    title = { Text("Download updates on mobile data?") },
+                    text = {
+                        Text(
+                            "A PocketScan update is about 8 MB. If you allow this, the app may " +
+                                "download one while you are on mobile data — which can use part " +
+                                "of a limited data plan.\n\nWi-Fi only is the safer choice: the " +
+                                "update simply waits until you are on Wi-Fi next."
+                        )
+                    },
+                    confirmButton = {
+                        TextButton(onClick = {
+                            container.updatePreferences.setAllowMetered(true)
+                            showMeteredConsent = false
+                        }) { Text("Use mobile data") }
+                    },
+                    dismissButton = {
+                        TextButton(onClick = { showMeteredConsent = false }) { Text("Wi-Fi only") }
+                    }
+                )
+            }
+
+            Spacer(Modifier.height(12.dp))
+
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth()) {
+                OutlinedButton(onClick = onCheckForUpdates, modifier = Modifier.weight(1f)) {
+                    Icon(Icons.Filled.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.size(6.dp))
+                    Text("Check now")
+                }
+                OutlinedButton(
+                    onClick = { Promo.share(context) },
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Icon(Icons.Filled.Share, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.size(6.dp))
+                    Text("Share app")
+                }
+            }
+
+            Spacer(Modifier.height(20.dp))
+
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(
                     Icons.Filled.Info,
@@ -365,6 +465,40 @@ fun ProfileScreen(
 
             Spacer(Modifier.height(24.dp))
         }
+    }
+}
+
+@Composable
+private fun SwitchRow(
+    title: String,
+    subtitle: String,
+    checked: Boolean,
+    enabled: Boolean = true,
+    onCheckedChange: (Boolean) -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(
+                title,
+                style = MaterialTheme.typography.titleSmall,
+                color = if (enabled) {
+                    MaterialTheme.colorScheme.onSurface
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                }
+            )
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        Switch(checked = checked, onCheckedChange = onCheckedChange, enabled = enabled)
     }
 }
 

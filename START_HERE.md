@@ -336,6 +336,20 @@ way. Wait for Wi-Fi; no action needed.
 
 ---
 
+**Updates are now your choice.** Profile → **Updates** has three switches: check for new versions,
+download them in the background (Wi-Fi only), and use mobile data. The last one is off and asks
+before it changes, because it can spend your data — the dialog tells you an update is about 8 MB.
+Turn the check off and nothing is downloaded at all.
+
+**Telling people about the app.** Profile → **Share app** brings up your share sheet with a
+ready-written message and the releases link.
+
+**Testing it properly.** The download now includes **`TESTING.md`** — every feature, one at a
+time, with what should happen, plus a 🔥 list of 22 quick smoke tests. `TESTING-MANIFEST.json` is
+the same list in a form a developer can tick off and hand back. Start with the 🔥 ones.
+
+---
+
 ## How to ask me for help (so I can fix it in one shot)
 
 Paste **three things**:

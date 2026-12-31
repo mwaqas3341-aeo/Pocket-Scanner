@@ -1,0 +1,160 @@
+{
+  "app": "PocketScan",
+  "package": "com.pocketscan.app",
+  "versionName": "1.19.0",
+  "versionCode": 34,
+  "apk": "https://github.com/mwaqas3341-aeo/Pocket-Scanner/releases/latest",
+  "testPlan": "TESTING.md",
+  "updated": "2026-12-31",
+  "howToReport": "Fill in status (pass/fail/blocked/skipped), add device + android + note, then hand the file back or paste the rows into an issue.",
+  "statusValues": ["untested", "pass", "fail", "blocked", "skipped"],
+  "groups": [
+    {
+      "id": "A",
+      "name": "Install, first run, updates",
+      "tests": [
+        { "id": "A-01", "smoke": true, "title": "Install and open to Home with four bottom tabs", "status": "untested", "device": "", "android": "", "note": "" },
+        { "id": "A-02", "smoke": true, "title": "First-run card appears once and stays dismissed", "status": "untested", "device": "", "android": "", "note": "" },
+        { "id": "A-03", "smoke": false, "title": "Version reads 1.19.0", "status": "untested", "device": "", "android": "", "note": "" },
+        { "id": "A-04", "smoke": true, "title": "Manual update check gives an answer", "status": "untested", "device": "", "android": "", "note": "" },
+        { "id": "A-05", "smoke": false, "title": "Auto-check can be turned off and stays off", "status": "untested", "device": "", "android": "", "note": "" },
+        { "id": "A-06", "smoke": false, "title": "Auto-download happens on Wi-Fi with one notification", "status": "untested", "device": "", "android": "", "note": "" },
+        { "id": "A-07", "smoke": true, "title": "Enabling mobile data shows a cost dialog first", "status": "untested", "device": "", "android": "", "note": "" },
+        { "id": "A-08", "smoke": false, "title": "With mobile data off, downloads wait for Wi-Fi", "status": "untested", "device": "", "android": "", "note": "" },
+        { "id": "A-09", "smoke": false, "title": "Share app opens the share sheet with the promo text", "status": "untested", "device": "", "android": "", "note": "" }
+      ]
+    },
+    {
+      "id": "B",
+      "name": "Capture and crop",
+      "tests": [
+        { "id": "B-01", "smoke": true, "title": "Scan asks single or batch first", "status": "untested", "device": "", "android": "", "note": "" },
+        { "id": "B-02", "smoke": true, "title": "Single mode takes exactly one photo", "status": "untested", "device": "", "android": "", "note": "" },
+        { "id": "B-03", "smoke": false, "title": "Batch collects pages then walks the crop editor", "status": "untested", "device": "", "android": "", "note": "" },
+        { "id": "B-04", "smoke": false, "title": "Live border guide sits on the paper", "status": "untested", "device": "", "android": "", "note": "" },
+        { "id": "B-05", "smoke": true, "title": "Auto-crop finds all four corners", "status": "untested", "device": "", "android": "", "note": "" },
+        { "id": "B-06", "smoke": false, "title": "Manual corner drag follows the finger", "status": "untested", "device": "", "android": "", "note": "" },
+        { "id": "B-07", "smoke": false, "title": "Filters visibly change the page", "status": "untested", "device": "", "android": "", "note": "" },
+        { "id": "B-08", "smoke": false, "title": "Brightness/contrast/detail persist", "status": "untested", "device": "", "android": "", "note": "" },
+        { "id": "B-09", "smoke": false, "title": "Rotate twice returns upright and saves", "status": "untested", "device": "", "android": "", "note": "" },
+        { "id": "B-10", "smoke": false, "title": "Reset returns to the original capture", "status": "untested", "device": "", "android": "", "note": "" }
+      ]
+    },
+    {
+      "id": "C",
+      "name": "Document screen",
+      "tests": [
+        { "id": "C-01", "smoke": true, "title": "Three-page scan lists three pages", "status": "untested", "device": "", "android": "", "note": "" },
+        { "id": "C-02", "smoke": false, "title": "Add appends pages to the same document", "status": "untested", "device": "", "android": "", "note": "" },
+        { "id": "C-03", "smoke": false, "title": "Reorder persists after reopening", "status": "untested", "device": "", "android": "", "note": "" },
+        { "id": "C-04", "smoke": false, "title": "Insert blank page lands in place", "status": "untested", "device": "", "android": "", "note": "" },
+        { "id": "C-05", "smoke": false, "title": "Duplicate page copies it next to the original", "status": "untested", "device": "", "android": "", "note": "" },
+        { "id": "C-06", "smoke": false, "title": "Delete page removes it", "status": "untested", "device": "", "android": "", "note": "" },
+        { "id": "C-07", "smoke": false, "title": "Rename shows on Home", "status": "untested", "device": "", "android": "", "note": "" },
+        { "id": "C-08", "smoke": false, "title": "Full-screen viewer swipes and zooms", "status": "untested", "device": "", "android": "", "note": "" }
+      ]
+    },
+    {
+      "id": "D",
+      "name": "Page tools: text, marks, erase, watermark",
+      "tests": [
+        { "id": "D-01", "smoke": true, "title": "Add text lands where tapped and is kept", "status": "untested", "device": "", "android": "", "note": "" },
+        { "id": "D-02", "smoke": true, "title": "Pressing back instead of the tick keeps the text", "status": "untested", "device": "", "android": "", "note": "" },
+        { "id": "D-03", "smoke": false, "title": "14 font families render differently", "status": "untested", "device": "", "android": "", "note": "" },
+        { "id": "D-04", "smoke": false, "title": "All eight ink colours work", "status": "untested", "device": "", "android": "", "note": "" },
+        { "id": "D-05", "smoke": false, "title": "Bold, italic and size apply", "status": "untested", "device": "", "android": "", "note": "" },
+        { "id": "D-06", "smoke": false, "title": "Undo and redo are exact", "status": "untested", "device": "", "android": "", "note": "" },
+        { "id": "D-07", "smoke": false, "title": "Highlight, arrow, box and circle draw", "status": "untested", "device": "", "android": "", "note": "" },
+        { "id": "D-08", "smoke": false, "title": "Erase leaves paper, not a white patch", "status": "untested", "device": "", "android": "", "note": "" },
+        { "id": "D-09", "smoke": false, "title": "Watermark tiles at the chosen opacity", "status": "untested", "device": "", "android": "", "note": "" },
+        { "id": "D-10", "smoke": false, "title": "Remove watermark paints it out cleanly", "status": "untested", "device": "", "android": "", "note": "" }
+      ]
+    },
+    {
+      "id": "E",
+      "name": "Stamps, signatures, logo",
+      "tests": [
+        { "id": "E-01", "smoke": true, "title": "Signature photo is cut out to transparent", "status": "untested", "device": "", "android": "", "note": "" },
+        { "id": "E-02", "smoke": false, "title": "Stamp flattens into the page and the PDF", "status": "untested", "device": "", "android": "", "note": "" },
+        { "id": "E-03", "smoke": false, "title": "Signature still listed after force-close", "status": "untested", "device": "", "android": "", "note": "" },
+        { "id": "E-04", "smoke": false, "title": "Signature restores from Drive", "status": "untested", "device": "", "android": "", "note": "" },
+        { "id": "E-05", "smoke": false, "title": "Logo lands in the chosen corner of every page", "status": "untested", "device": "", "android": "", "note": "" },
+        { "id": "E-06", "smoke": false, "title": "Logo background removal works on a wooden desk", "status": "untested", "device": "", "android": "", "note": "" },
+        { "id": "E-07", "smoke": false, "title": "Remove background again regenerates the cut-out", "status": "untested", "device": "", "android": "", "note": "" },
+        { "id": "E-08", "smoke": false, "title": "Auto-logo applies on the next scan and persists", "status": "untested", "device": "", "android": "", "note": "" }
+      ]
+    },
+    {
+      "id": "F",
+      "name": "Page numbers, extract, split, ID card, merge, PDF import",
+      "tests": [
+        { "id": "F-01", "smoke": false, "title": "Page numbers say N of M correctly", "status": "untested", "device": "", "android": "", "note": "" },
+        { "id": "F-02", "smoke": false, "title": "Extract makes a new document with exactly those pages", "status": "untested", "device": "", "android": "", "note": "" },
+        { "id": "F-03", "smoke": false, "title": "Split spread keeps inner words with the overlap slider", "status": "untested", "device": "", "android": "", "note": "" },
+        { "id": "F-04", "smoke": false, "title": "ID card sheet is 85.6 x 54 mm proportions", "status": "untested", "device": "", "android": "", "note": "" },
+        { "id": "F-05", "smoke": false, "title": "Merge produces one document in the chosen order", "status": "untested", "device": "", "android": "", "note": "" },
+        { "id": "F-06", "smoke": false, "title": "PDF import adds readable pages", "status": "untested", "device": "", "android": "", "note": "" }
+      ]
+    },
+    {
+      "id": "G",
+      "name": "Text recognition and text editing",
+      "tests": [
+        { "id": "G-01", "smoke": true, "title": "Model download state is explained, never a silent blank", "status": "untested", "device": "", "android": "", "note": "" },
+        { "id": "G-02", "smoke": true, "title": "Text appears once the model arrives", "status": "untested", "device": "", "android": "", "note": "" },
+        { "id": "G-03", "smoke": true, "title": "Edited text survives reopening", "status": "untested", "device": "", "android": "", "note": "" },
+        { "id": "G-04", "smoke": true, "title": "Edited text survives a fast exit", "status": "untested", "device": "", "android": "", "note": "" },
+        { "id": "G-05", "smoke": true, "title": "Cleared text stays cleared", "status": "untested", "device": "", "android": "", "note": "" },
+        { "id": "G-06", "smoke": false, "title": "Edit survives a re-crop", "status": "untested", "device": "", "android": "", "note": "" },
+        { "id": "G-07", "smoke": false, "title": "Edit survives a stamp", "status": "untested", "device": "", "android": "", "note": "" },
+        { "id": "G-08", "smoke": false, "title": "Read again warns before replacing hand edits", "status": "untested", "device": "", "android": "", "note": "" },
+        { "id": "G-09", "smoke": false, "title": "Search finds the corrected word, not the old one", "status": "untested", "device": "", "android": "", "note": "" }
+      ]
+    },
+    {
+      "id": "H",
+      "name": "Exports",
+      "tests": [
+        { "id": "H-01", "smoke": true, "title": "Searchable PDF has selectable text", "status": "untested", "device": "", "android": "", "note": "" },
+        { "id": "H-02", "smoke": false, "title": "Good/Best/Excellent change size and sharpness", "status": "untested", "device": "", "android": "", "note": "" },
+        { "id": "H-03", "smoke": true, "title": "Password PDF opens only with the password", "status": "untested", "device": "", "android": "", "note": "" },
+        { "id": "H-04", "smoke": false, "title": "Mismatched passwords keep the button disabled", "status": "untested", "device": "", "android": "", "note": "" },
+        { "id": "H-05", "smoke": false, "title": "JPG export writes images plus a text file", "status": "untested", "device": "", "android": "", "note": "" },
+        { "id": "H-06", "smoke": false, "title": "Save to gallery puts images in Photos", "status": "untested", "device": "", "android": "", "note": "" },
+        { "id": "H-07", "smoke": false, "title": "Export finishes after leaving the app", "status": "untested", "device": "", "android": "", "note": "" },
+        { "id": "H-08", "smoke": true, "title": "Table to Google Sheets creates a real spreadsheet", "status": "untested", "device": "", "android": "", "note": "" },
+        { "id": "H-09", "smoke": true, "title": "Prose is refused as a table", "status": "untested", "device": "", "android": "", "note": "" }
+      ]
+    },
+    {
+      "id": "I",
+      "name": "Google Drive",
+      "tests": [
+        { "id": "I-01", "smoke": true, "title": "Connect shows the account email", "status": "untested", "device": "", "android": "", "note": "" },
+        { "id": "I-02", "smoke": false, "title": "Diagnose reports granted scopes", "status": "untested", "device": "", "android": "", "note": "" },
+        { "id": "I-03", "smoke": true, "title": "Backup and restore round-trips scans and marks", "status": "untested", "device": "", "android": "", "note": "" },
+        { "id": "I-04", "smoke": false, "title": "Automatic backup uploads by itself", "status": "untested", "device": "", "android": "", "note": "" },
+        { "id": "I-05", "smoke": true, "title": "Drive tab lists files with thumbnails", "status": "untested", "device": "", "android": "", "note": "" },
+        { "id": "I-06", "smoke": true, "title": "A Drive file previews before deleting", "status": "untested", "device": "", "android": "", "note": "" },
+        { "id": "I-07", "smoke": true, "title": "Deleting from Drive leaves the phone copy", "status": "untested", "device": "", "android": "", "note": "" },
+        { "id": "I-08", "smoke": false, "title": "Rename reaches Drive", "status": "untested", "device": "", "android": "", "note": "" },
+        { "id": "I-09", "smoke": false, "title": "Permanent delete removes the Drive archive", "status": "untested", "device": "", "android": "", "note": "" },
+        { "id": "I-10", "smoke": false, "title": "Folders exist in Drive with their scans", "status": "untested", "device": "", "android": "", "note": "" }
+      ]
+    },
+    {
+      "id": "J",
+      "name": "Home, naming, trash, appearance",
+      "tests": [
+        { "id": "J-01", "smoke": true, "title": "Four bottom tabs are always visible", "status": "untested", "device": "", "android": "", "note": "" },
+        { "id": "J-02", "smoke": false, "title": "Search finds a word inside a scan", "status": "untested", "device": "", "android": "", "note": "" },
+        { "id": "J-03", "smoke": false, "title": "Numbered naming series continues", "status": "untested", "device": "", "android": "", "note": "" },
+        { "id": "J-04", "smoke": false, "title": "Delete moves to Trash and restores", "status": "untested", "device": "", "android": "", "note": "" },
+        { "id": "J-05", "smoke": false, "title": "Trash explains the 30-day rule", "status": "untested", "device": "", "android": "", "note": "" },
+        { "id": "J-06", "smoke": true, "title": "Theme switch repaints immediately and persists", "status": "untested", "device": "", "android": "", "note": "" },
+        { "id": "J-07", "smoke": false, "title": "Largest font scale clips nothing", "status": "untested", "device": "", "android": "", "note": "" },
+        { "id": "J-08", "smoke": false, "title": "Empty states are sensible", "status": "untested", "device": "", "android": "", "note": "" }
+      ]
+    }
+  ]
+}
