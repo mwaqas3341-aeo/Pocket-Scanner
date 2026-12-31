@@ -1,6 +1,7 @@
 package com.pocketscan.app
 
 import android.app.Application
+import com.pocketscan.app.util.ExportCentre
 
 class PocketScanApp : Application() {
 
@@ -10,5 +11,8 @@ class PocketScanApp : Application() {
     override fun onCreate() {
         super.onCreate()
         container = AppContainer(this)
+        // Needed so exports only put a notification up when nobody is looking at the app.
+        ExportCentre.trackLifecycle(this)
+        ExportCentre.ensureChannel(this)
     }
 }

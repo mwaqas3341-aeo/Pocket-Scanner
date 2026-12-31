@@ -18,6 +18,8 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.stateIn
+import com.pocketscan.app.util.ExportCentre
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -25,7 +27,12 @@ class DocumentViewModel(
     private val repository: DocumentRepository,
     private val context: Context,
     private val ocrEngine: OcrEngine,
-    private val documentId: String
+    private val documentId: String,
+    /**
+     * Work runs here rather than in [viewModelScope] so leaving the screen — to WhatsApp, to
+     * the gallery — does not cancel an export halfway through.
+     */
+    private val workScope: CoroutineScope = viewModelScope
 ) : ViewModel() {
 
     data class UiState(
@@ -99,12 +106,19 @@ class DocumentViewModel(
      */
     fun exportSearchablePdf(quality: ShareQuality = ShareQuality.EXCELLENT) {
         if (_uiState.value.busy) return
-        viewModelScope.launch {
+        workScope.launch {
             _uiState.value = UiState(busy = true, status = "Preparing pages…")
             try {
                 val file = repository.exportSearchablePdf(documentId, ocrEngine, quality) { progress ->
                     _uiState.value = UiState(busy = true, status = progress.label)
+                    ExportCentre.progress(
+                        context = context,
+                        text = progress.label,
+                        done = progress.current,
+                        total = progress.total
+                    )
                 }
+                ExportCentre.cancel(context)
                 _uiState.value = when {
                     file == null -> UiState(message = "Nothing to export yet")
                     ShareUtils.shareFile(context, file, "application/pdf", "Share searchable PDF") ->
@@ -113,6 +127,7 @@ class DocumentViewModel(
                         UiState(message = "PDF ready \u00b7 ${humanSize(file.length())}")
                     else -> UiState(message = "The PDF was built, but no app could open the share sheet")
                 }
+                if (file != null) ExportCentre.finish(context, file, "application/pdf", "Searchable PDF ready")
             } catch (t: Throwable) {
                 // A failed export must never look like a crash: the OS would close the app.
                 _uiState.value = UiState(message = "Couldn't build the PDF: ${t.friendly()}")
@@ -162,12 +177,14 @@ class DocumentViewModel(
      */
     fun saveToGallery(quality: ShareQuality = ShareQuality.BEST) {
         if (_uiState.value.busy) return
-        viewModelScope.launch {
+        workScope.launch {
             _uiState.value = UiState(busy = true, status = "Preparing pages…")
             try {
                 val staged = repository.stageGalleryPages(documentId, quality, ocrEngine) { progress ->
                     _uiState.value = UiState(busy = true, status = progress.label)
+                    ExportCentre.progress(context, progress.label, progress.current, progress.total)
                 }
+                ExportCentre.cancel(context)
                 if (staged.isEmpty()) {
                     _uiState.value = UiState(message = "Nothing to save yet")
                     return@launch

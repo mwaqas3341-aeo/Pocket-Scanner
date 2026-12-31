@@ -110,7 +110,8 @@ fun DocumentScreen(
                 repository = container.repository,
                 context = container.context,
                 ocrEngine = container.ocrEngine,
-                documentId = documentId
+                documentId = documentId,
+                workScope = container.appScope
             )
         }
     )
