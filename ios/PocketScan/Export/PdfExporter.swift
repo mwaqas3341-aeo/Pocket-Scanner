@@ -156,7 +156,7 @@ enum PdfExporter {
     private static func draw(page: ScanPage, image: UIImage?, searchable: Bool) {
         let pageRect = CGRect(origin: .zero, size: a4)
         UIColor.white.setFill()
-        pageRect.fill()
+        UIRectFill(pageRect)
 
         var imageRect = pageRect
         if let image = image {
