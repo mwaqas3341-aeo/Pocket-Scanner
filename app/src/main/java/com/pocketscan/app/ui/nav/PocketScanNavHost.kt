@@ -576,7 +576,8 @@ fun PocketScanNavHost() {
                 },
                 onOpenInBrowser = { updateViewModel.openInBrowser() },
                 onLater = { updateViewModel.remindLater() },
-                onCancelDownload = { updateViewModel.cancelUpdate() }
+                onCancelDownload = { updateViewModel.cancelUpdate() },
+                onAllowMobileData = { updateViewModel.allowMobileData() }
             )
         }
     }

@@ -1,6 +1,6 @@
 # PocketScan — test plan
 
-**Version under test:** 1.23.0 (versionCode 38)
+**Version under test:** 1.24.0 (versionCode 39)
 **APK:** https://github.com/mwaqas3341-aeo/Pocket-Scanner/releases/latest
 **Machine-readable index:** [`TESTING-MANIFEST.json`](TESTING-MANIFEST.json)
 **Time needed:** about 45 minutes for the whole list, or 10 minutes for the "smoke" tests (marked 🔥).
@@ -38,12 +38,15 @@ Screenshot:  (optional) build/Logcat text if you have it
 |----|---|------|-------|----------|
 | A-01 | 🔥 | Install | Install the APK on a real phone | App opens to Home with four bottom tabs: Home, Drive, Tools, Profile |
 | A-02 | 🔥 | First-run card | Fresh install, open Home | An introduction card appears once; "Got it" dismisses it for good (relaunch to confirm it stays gone) |
-| A-03 |  | Version | Profile → bottom of screen | "PocketScan v1.19.0" |
+| A-03 |  | Version | Profile → bottom of screen | "PocketScan v1.24.0" |
 | A-04 | 🔥 | Update check (manual) | Profile → **Check now** | A message: either "you are on the latest version" or a newer version with a size |
 | A-05 |  | Auto-check switch | Profile → Updates → turn **Check for new versions** off, relaunch | No automatic check happens; **Check now** still works |
 | A-06 |  | Auto-download on Wi-Fi | With checking and downloading on, and on Wi-Fi, wait for a release | A download starts by itself; one "ready to install" notification appears — no repeated prompts |
 | A-07 | 🔥 | Mobile-data consent | Profile → Updates → turn **Use mobile data** on | A dialog explains the ~8 MB cost first; cancelling leaves it off and it must stay off after relaunch |
-| A-08 |  | Mobile data really off | Turn mobile data on, Wi-Fi off, trigger an update | The download waits; it does **not** consume mobile data |
+| A-08 |  | Mobile data really off | Wi-Fi off, mobile data on, **Use mobile data** off, trigger an update | The dialog says it is **waiting for Wi-Fi**; nothing is downloaded and no mobile data is spent |
+| A-10 | 🔥 | Mobile data actually starts it | With that download still waiting, tap **Use mobile data (about 8 MB)** in the dialog (or Profile → Updates → the switch) | The download **starts immediately on mobile data** — no Wi-Fi needed, no relaunch. This was the bug |
+| A-11 |  | Consent sticks | After A-10, kill the app and reopen Profile → Updates | **Use mobile data** is still on |
+| A-12 |  | Wi-Fi only again | Turn **Use mobile data** off, then trigger an update on mobile data | It waits for Wi-Fi again — the answer is respected in both directions |
 | A-09 |  | Share the app | Profile → **Share app** | Share sheet opens with a message and the releases link |
 
 ## B. Capture and crop
@@ -187,6 +190,7 @@ Screenshot:  (optional) build/Logcat text if you have it
 
 | App version | Change to the plan |
 |-------------|--------------------|
+| 1.24.0 | Fixed A-08 and added A-10 to A-12 (mobile data really starts a waiting update, and the answer sticks) |
 | 1.23.0 | Rewrote B-01 to B-04 (Scan vs Import, border guide on by default) and added B-11, B-12 |
 | 1.22.0 | Added G-10 to G-12 (choose a script, its silent download, back to Latin) |
 | 1.21.0 | Added J-09 to J-12 (tags: one scan, several scans, filter, searchable) |

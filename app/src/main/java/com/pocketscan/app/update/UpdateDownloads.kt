@@ -47,6 +47,10 @@ object UpdateDownloads {
 
     private const val PREFS = "pocketscan_update_download"
     private const val READY_VERSION = "ready_version"
+    // What was actually queued, so the job can be rebuilt when the mobile-data answer changes.
+    private const val QUEUED_VERSION = "queued_version"
+    private const val QUEUED_URL = "queued_url"
+    private const val QUEUED_METERED = "queued_metered"
 
     fun workName(versionName: String) = "update-apk-$versionName"
 
@@ -76,20 +80,84 @@ object UpdateDownloads {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY_VERSION, null)
 
     /**
-     * Queues the download. `KEEP` means it can be started from two places — the automatic
-     * check and the "Update now" button — without ever running twice; the Wi-Fi constraint means
-     * it simply waits until the phone is on an unmetered network.
+     * Queues the download. `KEEP` means it can be started from two places — the automatic check
+     * and the "Update now" button — without ever running twice.
+     *
+     * The constraint is `UNMETERED` unless the person has allowed mobile data, and it is baked
+     * into the queued job **at that moment**. Changing the answer later therefore cannot work by
+     * itself: the job has to be replaced ([requeue], and the `REPLACE` policy below), which is
+     * exactly the case that used to leave a download waiting for Wi-Fi with the switch turned on.
      */
     fun enqueue(context: Context, info: UpdateInfo, allowMetered: Boolean = false) {
         val url = info.downloadUrl
         rememberVersion(context, info.versionName)
         if (url.isNullOrBlank()) return
 
-        val request = OneTimeWorkRequestBuilder<UpdateDownloadWorker>()
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val sameVersion = prefs.getString(QUEUED_VERSION, null) == info.versionName
+        val queuedAsMetered = if (sameVersion && prefs.contains(QUEUED_METERED)) {
+            prefs.getBoolean(QUEUED_METERED, false)
+        } else {
+            null
+        }
+
+        /*
+         * `KEEP` stops two callers (the automatic check and "Update now") from fetching the same
+         * APK twice — but it also freezes the network constraint the job was created with. When
+         * the mobile-data answer has changed since, the job is replaced instead, or the download
+         * would wait for Wi-Fi forever while the setting says otherwise.
+         */
+        val policy = if (UpdateQueue.needsReplace(queuedAsMetered, allowMetered)) {
+            ExistingWorkPolicy.REPLACE
+        } else {
+            ExistingWorkPolicy.KEEP
+        }
+
+        WorkManager.getInstance(context).enqueueUniqueWork(
+            workName(info.versionName),
+            policy,
+            request(url = url, versionName = info.versionName, allowMetered = allowMetered)
+        )
+
+        prefs.edit()
+            .putString(QUEUED_VERSION, info.versionName)
+            .putString(QUEUED_URL, url)
+            .putBoolean(QUEUED_METERED, allowMetered)
+            .apply()
+    }
+
+    /**
+     * Applies the current mobile-data answer to a queued download without waiting for the next
+     * launch. Called the moment the switch is turned on in Profile — the whole point of allowing
+     * mobile data is that the update that has been waiting for Wi-Fi starts on mobile data, not
+     * that the *next* one will.
+     */
+    fun requeue(context: Context, allowMetered: Boolean) {
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val version = prefs.getString(QUEUED_VERSION, null) ?: return
+        val url = prefs.getString(QUEUED_URL, null) ?: return
+        if (isReady(context, version)) return
+
+        WorkManager.getInstance(context).enqueueUniqueWork(
+            workName(version),
+            ExistingWorkPolicy.REPLACE,
+            request(url = url, versionName = version, allowMetered = allowMetered)
+        )
+        prefs.edit().putBoolean(QUEUED_METERED, allowMetered).apply()
+    }
+
+    /** True when the queued job is allowed to use mobile data. */
+    fun queuedForMobileData(context: Context): Boolean =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getBoolean(QUEUED_METERED, false)
+
+    /** The single place a download request is built, so both paths cannot drift apart. */
+    private fun request(url: String, versionName: String, allowMetered: Boolean) =
+        OneTimeWorkRequestBuilder<UpdateDownloadWorker>()
             .setInputData(
                 Data.Builder()
                     .putString(KEY_URL, url)
-                    .putString(KEY_VERSION, info.versionName)
+                    .putString(KEY_VERSION, versionName)
                     .build()
             )
             .setConstraints(
@@ -104,15 +172,8 @@ object UpdateDownloads {
                     )
                     .build()
             )
-            .addTag(workName(info.versionName))
+            .addTag(workName(versionName))
             .build()
-
-        WorkManager.getInstance(context).enqueueUniqueWork(
-            workName(info.versionName),
-            ExistingWorkPolicy.KEEP,
-            request
-        )
-    }
 
     fun cancel(context: Context, versionName: String) {
         WorkManager.getInstance(context).cancelUniqueWork(workName(versionName))
@@ -129,7 +190,11 @@ object UpdateDownloads {
             return if (isReady(context, versionName)) DownloadState.Ready else DownloadState.Idle
         }
         return when (state) {
-            WorkInfo.State.ENQUEUED, WorkInfo.State.BLOCKED -> DownloadState.Idle
+            // Queued and waiting for the network to qualify. That is not the same as "nothing is
+            // happening": it is exactly the state in which someone needs to be told that Wi-Fi is
+            // the thing being waited for, and offered mobile data.
+            WorkInfo.State.ENQUEUED, WorkInfo.State.BLOCKED ->
+                DownloadState.Waiting(queuedForMobileData(context))
             WorkInfo.State.RUNNING -> DownloadState.InProgress(
                 percent = progress.getInt(KEY_PERCENT, 0),
                 bytes = progress.getLong(KEY_BYTES, 0L),

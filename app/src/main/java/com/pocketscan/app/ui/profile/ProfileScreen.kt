@@ -517,6 +517,13 @@ fun ProfileScreen(
                     confirmButton = {
                         TextButton(onClick = {
                             container.updatePreferences.setAllowMetered(true)
+                            // A download queued while this was off is waiting for Wi-Fi with
+                            // that constraint baked in — release it now instead of leaving it
+                            // stuck until the phone happens to join a Wi-Fi network.
+                            runCatching {
+                                com.pocketscan.app.update.UpdateDownloads
+                                    .requeue(context, allowMetered = true)
+                            }
                             showMeteredConsent = false
                         }) { Text("Use mobile data") }
                     },

@@ -40,7 +40,9 @@ fun UpdateAvailableDialog(
     onUpdateNow: () -> Unit,
     onOpenInBrowser: () -> Unit,
     onLater: () -> Unit,
-    onCancelDownload: () -> Unit = {}
+    onCancelDownload: () -> Unit = {},
+    /** "Use mobile data" while a download is queued but waiting for Wi-Fi. */
+    onAllowMobileData: () -> Unit = {}
 ) {
     val busy = download is DownloadState.InProgress
     AlertDialog(
@@ -118,6 +120,27 @@ fun UpdateAvailableDialog(
                             contentPadding = PaddingValues(horizontal = 0.dp, vertical = 4.dp)
                         ) {
                             Text("Cancel download", style = MaterialTheme.typography.labelSmall)
+                        }
+                    }
+
+                    is DownloadState.Waiting -> {
+                        Text(
+                            text = com.pocketscan.app.update.UpdateQueue.waitingLine(
+                                download.mobileDataAllowed
+                            ),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        if (!download.mobileDataAllowed) {
+                            TextButton(
+                                onClick = onAllowMobileData,
+                                contentPadding = PaddingValues(horizontal = 0.dp, vertical = 4.dp)
+                            ) {
+                                Text(
+                                    text = "Use mobile data (about 8 MB)",
+                                    style = MaterialTheme.typography.labelSmall
+                                )
+                            }
                         }
                     }
 

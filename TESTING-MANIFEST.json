@@ -1,8 +1,8 @@
 {
   "app": "PocketScan",
   "package": "com.pocketscan.app",
-  "versionName": "1.23.0",
-  "versionCode": 38,
+  "versionName": "1.24.0",
+  "versionCode": 39,
   "apk": "https://github.com/mwaqas3341-aeo/Pocket-Scanner/releases/latest",
   "testPlan": "TESTING.md",
   "updated": "2026-12-31",
@@ -95,6 +95,33 @@
           "id": "A-09",
           "smoke": false,
           "title": "Share app opens the share sheet with the promo text",
+          "status": "untested",
+          "device": "",
+          "android": "",
+          "note": ""
+        },
+        {
+          "id": "A-10",
+          "smoke": true,
+          "title": "Allowing mobile data starts a waiting download at once",
+          "status": "untested",
+          "device": "",
+          "android": "",
+          "note": ""
+        },
+        {
+          "id": "A-11",
+          "smoke": false,
+          "title": "The mobile-data answer survives a relaunch",
+          "status": "untested",
+          "device": "",
+          "android": "",
+          "note": ""
+        },
+        {
+          "id": "A-12",
+          "smoke": false,
+          "title": "Turning it back off waits for Wi-Fi again",
           "status": "untested",
           "device": "",
           "android": "",

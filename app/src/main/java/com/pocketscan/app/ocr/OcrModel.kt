@@ -76,17 +76,36 @@ object OcrModel {
     fun schedule(context: Context) {
         val script = OcrLanguagePreferences.current(context)
         if (isReady(context, script)) return
+
+        /*
+         * The same "Use mobile data" answer that governs app updates governs this download.
+         * Without it, somebody who has deliberately allowed mobile data would still be left with
+         * no text recognition until they next stood near a router — which looks exactly like a
+         * broken app, and was the second half of the "downloads only start on Wi-Fi" report.
+         */
+        val allowMetered = runCatching {
+            com.pocketscan.app.data.UpdatePreferences(context).allowsMetered
+        }.getOrDefault(false)
+
         val request = OneTimeWorkRequestBuilder<OcrModelWorker>()
             .setConstraints(
                 Constraints.Builder()
-                    .setRequiredNetworkType(NetworkType.UNMETERED)
+                    .setRequiredNetworkType(
+                        if (allowMetered) NetworkType.CONNECTED else NetworkType.UNMETERED
+                    )
                     .build()
             )
             .build()
-        // One queue per script: switching to Hindi while English is still arriving must not
-        // cancel the English download, and asking twice for the same script must not double it.
+
+        // One queue per script *and* per network answer: switching to Hindi while English is
+        // still arriving must not cancel the English download, and flipping the mobile-data
+        // switch has to replace the old, Wi-Fi-only job rather than sit behind it.
+        val wifiName = "$WORK_NAME-${script.id}-wifi"
+        val anyName = "$WORK_NAME-${script.id}-any"
+        val wanted = if (allowMetered) anyName else wifiName
+        WorkManager.getInstance(context).cancelUniqueWork(if (allowMetered) wifiName else anyName)
         WorkManager.getInstance(context).enqueueUniqueWork(
-            "$WORK_NAME-${script.id}",
+            wanted,
             ExistingWorkPolicy.KEEP,
             request
         )

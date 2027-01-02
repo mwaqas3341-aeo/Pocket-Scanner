@@ -6,8 +6,8 @@ plugins {
 }
 
 // Version can be overridden by CI: ./gradlew assembleRelease -PpsVersionName=1.1.0 -PpsVersionCode=7
-val appVersionName: String = (project.findProperty("psVersionName") as String?) ?: "1.23.0"
-val appVersionCode: Int = ((project.findProperty("psVersionCode") as String?) ?: "38").toIntOrNull() ?: 1
+val appVersionName: String = (project.findProperty("psVersionName") as String?) ?: "1.24.0"
+val appVersionCode: Int = ((project.findProperty("psVersionCode") as String?) ?: "39").toIntOrNull() ?: 1
 
 // Release signing: enabled automatically when a keystore is present.
 //   CI  -> decodes secrets.KEYSTORE_BASE64 to keystore/release.jks and sets PS_KEYSTORE_PATH

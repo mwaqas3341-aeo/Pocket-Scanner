@@ -28,6 +28,15 @@ sealed interface DownloadState {
 
     data object Ready : DownloadState
     data class Failed(val message: String) : DownloadState
+
+    /**
+     * Queued, but the network it is allowed to use is not there yet.
+     *
+     * [mobileDataAllowed] is the queued job's actual constraint, not the setting — they can differ
+     * when the switch was flipped after the job was created, and showing the wrong one is how
+     * "I allowed mobile data and nothing happened" gets reported.
+     */
+    data class Waiting(val mobileDataAllowed: Boolean) : DownloadState
 }
 
 /**
@@ -243,6 +252,19 @@ class UpdateViewModel(
         installWhenDone = false
         UpdateDownloads.cancel(context, info.versionName)
         _state.update { it.copy(download = DownloadState.Idle) }
+    }
+
+    /**
+     * "Use mobile data" from the update dialog.
+     *
+     * Tapping it is the explicit consent the switch in Profile asks for, so it sets the same
+     * preference — and then immediately re-queues the job that has been waiting for Wi-Fi,
+     * because otherwise the download would still be sitting on the old constraint.
+     */
+    fun allowMobileData() {
+        settings?.setAllowMetered(true)
+        UpdateDownloads.requeue(context, allowMetered = true)
+        _state.value.available?.let { info -> observeDownload(info.versionName) }
     }
 
     /** For an APK that finished while the app was closed. */
