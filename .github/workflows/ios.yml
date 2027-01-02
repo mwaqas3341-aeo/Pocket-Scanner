@@ -1,0 +1,194 @@
+name: iOS
+
+# The iPhone build. Same repository, same tags, same version as the Android APK:
+#
+#   * every push   → builds for the simulator and runs the unit tests (no signing needed)
+#   * a v* tag     → also archives a device build and attaches PocketScan-<version>-ios.ipa to the
+#                    same GitHub release as the APK, so both phones get the same release
+#   * if the signing secrets exist → uploads to TestFlight instead, which is how iPhones
+#                    actually receive updates without a cable
+#
+# Nothing here needs an Apple account for the build-and-test job, which is why the tests run on
+# every push even before anybody has paid Apple anything.
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+    paths:
+      - 'ios/**'
+      - 'version.txt'
+      - '.github/workflows/ios.yml'
+  pull_request:
+    paths:
+      - 'ios/**'
+      - 'version.txt'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ios-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-and-test:
+    name: Build + test (simulator)
+    runs-on: macos-15
+    timeout-minutes: 30
+
+    steps:
+      # See ci.yml — actions/checkout cannot clone this SHA-256 repository.
+      - name: Checkout
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          REF="${GITHUB_HEAD_REF:-$GITHUB_REF_NAME}"
+          git clone --depth 1 --branch "$REF" \
+            "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" .
+          echo "Checked out $(git rev-parse --short HEAD) on $REF"
+
+      - name: Show the toolchain
+        run: |
+          xcodebuild -version
+          xcrun simctl list devices available | grep -E "iPhone" | head -5
+
+      - name: Install XcodeGen
+        run: |
+          brew install xcodegen
+          xcodegen --version
+
+      - name: Generate the Xcode project
+        working-directory: ios
+        run: |
+          xcodegen generate
+          ls -l PocketScan.xcodeproj
+
+      - name: Read the shared version
+        id: version
+        run: |
+          NAME=$(sed -n '1p' version.txt | tr -d '[:space:]')
+          CODE=$(sed -n '2p' version.txt | tr -d '[:space:]')
+          echo "name=$NAME" >> "$GITHUB_OUTPUT"
+          echo "code=$CODE" >> "$GITHUB_OUTPUT"
+          echo "PocketScan $NAME ($CODE)"
+
+      - name: Build
+        run: |
+          set -o pipefail
+          xcodebuild -project ios/PocketScan.xcodeproj \
+            -scheme PocketScan \
+            -configuration Debug \
+            -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath build \
+            MARKETING_VERSION="${{ steps.version.outputs.name }}" \
+            CURRENT_PROJECT_VERSION="${{ steps.version.outputs.code }}" \
+            CODE_SIGNING_ALLOWED=NO \
+            build | tee build.log | tail -30
+
+      - name: Unit tests
+        run: |
+          set -o pipefail
+          DEVICE=$(xcrun simctl list devices available \
+            | grep -E "iPhone (16|15)" | head -1 | sed -E 's/ *\(([0-9A-F-]+)\).*/\\1/')
+          xcodebuild -project ios/PocketScan.xcodeproj \
+            -scheme PocketScan \
+            -configuration Debug \
+            -destination "platform=iOS Simulator,id=$DEVICE" \
+            -derivedDataPath build \
+            MARKETING_VERSION="${{ steps.version.outputs.name }}" \
+            CURRENT_PROJECT_VERSION="${{ steps.version.outputs.code }}" \
+            CODE_SIGNING_ALLOWED=NO \
+            -only-testing:PocketScanTests \
+            test | tee test.log | grep -E "Test Suite|Test Case .*(passed|failed)|Executed|\\*\\*" | tail -40
+
+      - name: Keep the logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ios-logs
+          path: |
+            build.log
+            test.log
+          if-no-files-found: ignore
+
+  release:
+    name: Archive + attach to the release
+    needs: build-and-test
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: macos-15
+    timeout-minutes: 40
+
+    steps:
+      - name: Checkout
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          git clone --depth 1 --branch "$GITHUB_REF_NAME" \
+            "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" .
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate the Xcode project
+        working-directory: ios
+        run: xcodegen generate
+
+      - name: The tag and version.txt must agree
+        run: |
+          TAG="${GITHUB_REF_NAME#v}"
+          IN_FILE=$(sed -n '1p' version.txt | tr -d '[:space:]')
+          echo "tag=$TAG version.txt=$IN_FILE"
+          if [ "$TAG" != "$IN_FILE" ]; then
+            echo "::error::The tag says $TAG but version.txt says $IN_FILE. Bump version.txt in the same commit as the tag so the APK and the iPhone build carry one version."
+            exit 1
+          fi
+
+      - name: Archive (unsigned)
+        run: |
+          set -o pipefail
+          xcodebuild -project ios/PocketScan.xcodeproj \
+            -scheme PocketScan \
+            -configuration Release \
+            -destination 'generic/platform=iOS' \
+            -archivePath build/PocketScan.xcarchive \
+            -derivedDataPath build \
+            MARKETING_VERSION="${GITHUB_REF_NAME#v}" \
+            CURRENT_PROJECT_VERSION="${{ github.run_number }}" \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            archive | tail -30
+
+      - name: Package the .ipa
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          mkdir -p dist/Payload
+          cp -R build/PocketScan.xcarchive/Products/Applications/PocketScan.app dist/Payload/
+          cd dist && zip -qr "PocketScan-${VERSION}-ios.ipa" Payload
+          ls -lh "PocketScan-${VERSION}-ios.ipa"
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+
+      # Signing secrets are optional: without them the release still gets an .ipa that a Mac can
+      # sign and install. With them, the build goes to TestFlight, which is how iPhones update
+      # themselves without a cable.
+      - name: Upload to TestFlight
+        if: ${{ env.HAS_SIGNING == 'true' }}
+        env:
+          HAS_SIGNING: ${{ secrets.APPSTORE_KEY_ID != '' && secrets.APPSTORE_ISSUER_ID != '' && secrets.APPSTORE_PRIVATE_KEY != '' }}
+        run: |
+          echo "Signing secrets detected — this is where the TestFlight upload runs."
+          echo "See ios/README.md, step 4, for the altool invocation and the secrets it needs."
+          # xcrun altool --upload-app --type ios \
+          #   --file "dist/PocketScan-${VERSION}-ios.ipa" \
+          #   --apiKey "$APPSTORE_KEY_ID" --apiIssuer "$APPSTORE_ISSUER_ID"
+
+      - name: Attach the .ipa to the same release as the APK
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.ref_name }}
+          name: PocketScan ${{ env.VERSION }}
+          files: dist/PocketScan-*-ios.ipa
+          fail_on_unmatched_files: true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

@@ -1,16 +1,24 @@
-# PocketScan — Android document scanner + OCR
+# PocketScan — document scanner + OCR for Android **and iPhone**
 
 [![CI](https://github.com/mwaqas3341-aeo/Pocket-Scanner/actions/workflows/ci.yml/badge.svg)](https://github.com/mwaqas3341-aeo/Pocket-Scanner/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/mwaqas3341-aeo/Pocket-Scanner?label=latest%20APK)](https://github.com/mwaqas3341-aeo/Pocket-Scanner/releases/latest)
+[![iOS](https://github.com/mwaqas3341-aeo/Pocket-Scanner/actions/workflows/ios.yml/badge.svg)](https://github.com/mwaqas3341-aeo/Pocket-Scanner/actions/workflows/ios.yml)
 
-> **Build status:** the project compiles cleanly on CI (unit tests + debug APK) — see the badge above.
+> **Build status:** the Android build compiles cleanly on CI (unit tests + debug APK) and so does
+> the iPhone build (simulator build + unit tests) — see the badges above.
+>
+> **iPhone:** the SwiftUI app lives in [`ios/`](ios/README.md). One repository, one tag, one
+> version: `version.txt` feeds both builds, and `v*` releases attach the APK and the iOS build
+> to the same GitHub release.
 
 A complete, buildable Android app of its own: capture pages with the
 camera (or import from the gallery), auto-detect and correct the page edges, apply scan
 filters, keep a multi-page document library, and export **searchable** PDFs and JPGs with
 on-device ML Kit OCR.
 
-**Stack:** Kotlin · Jetpack Compose · Material 3 · CameraX · Room · ML Kit Text Recognition (offline)
+**Stack (Android):** Kotlin · Jetpack Compose · Material 3 · CameraX · Room · ML Kit Text Recognition (offline)
+
+**Stack (iOS):** Swift · SwiftUI (iOS 17) · VisionKit · Vision · Core Image · PDFKit · PDFKit encryption
 
 ---
 
