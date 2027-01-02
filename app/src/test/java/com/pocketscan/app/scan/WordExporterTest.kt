@@ -98,12 +98,29 @@ class WordExporterTest {
     fun `page headings match the page count`() {
         val single = java.io.File(folder.root, "single.docx")
         WordExporter.write(single, "Receipt", listOf(WordExporter.Section("Receipt", "one line")))
-        ZipFile(single).use { zip ->
-            val body = zip.getInputStream(zip.getEntry("word/document.xml"))
-                .readBytes().toString(Charsets.UTF_8)
-            // A one-page document is titled with the document name, not "Page 1".
-            assertEquals(1, Regex("Receipt").findAll(body).count())
-            assertTrue(!body.contains("Page 1"))
+        val singleBody = readBody(single)
+        // The document title plus one heading for the only page.
+        assertEquals("title + 1 page heading", 2, boldHeadings(singleBody))
+        // A one-page document is titled with its own name, never "Page 1".
+        assertTrue("a single page must not be called Page 1", !singleBody.contains("Page 1"))
+
+        val many = java.io.File(folder.root, "many.docx")
+        WordExporter.write(
+            many,
+            "Ledger",
+            (1..3).map { number -> WordExporter.Section("Page $number", "line $number") }
+        )
+        val manyBody = readBody(many)
+        assertEquals("title + 3 page headings", 4, boldHeadings(manyBody))
+        assertTrue(manyBody.contains("Page 3"))
+    }
+
+    private fun readBody(file: java.io.File): String = ZipFile(file).use { zip ->
+        zip.getInputStream(zip.getEntry("word/document.xml")).use { stream ->
+            stream.readBytes().toString(Charsets.UTF_8)
         }
     }
+
+    /** Headings are the only bold runs, so this is a count of titles + page headings. */
+    private fun boldHeadings(body: String): Int = Regex("<w:b/>").findAll(body).count()
 }
