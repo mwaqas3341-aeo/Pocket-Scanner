@@ -68,7 +68,7 @@ struct HomeView: View {
             }
             .sheet(isPresented: $showingReview) {
                 CaptureReviewView(images: capturedImages) { name, filter, images in
-                    store.createDocument(name: name, images: images, filter: filter)
+                    _ = store.createDocument(name: name, images: images, filter: filter)
                 }
             }
             .sheet(isPresented: $showingSettings) {
