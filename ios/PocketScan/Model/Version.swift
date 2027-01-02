@@ -8,12 +8,19 @@ import Foundation
 /// new.
 enum Version {
 
-    /// `1.25.0` → `[1, 25, 0]`, ignoring any suffix such as `-beta`.
+    /// `1.25.0` → `[1, 25, 0]`, ignoring any suffix such as `-beta` **and** a leading `v`.
+    ///
+    /// The `v` is not decoration: release tags are `v1.26.0`, and a comparison that reads the
+    /// first component of `v1.26.0` as 0 concludes the release is *older* than version 1.25.0 and
+    /// never offers the update at all.
     static func parts(_ value: String) -> [Int] {
         let core = value.split(separator: "-").first.map(String.init) ?? value
         return core
             .split(separator: ".")
-            .map { piece in Int(piece.prefix(while: { $0.isNumber })) ?? 0 }
+            .map { piece in
+                let digits = piece.drop(while: { !$0.isNumber })
+                return Int(digits.prefix(while: { $0.isNumber })) ?? 0
+            }
     }
 
     /// Negative when `lhs` is older, positive when it is newer, 0 when they are the same.
