@@ -103,6 +103,11 @@ jobs:
             -only-testing:PocketScanTests \
             test | tee test.log | grep -E "Test Suite|Test Case .*(passed|failed)|Executed|\\*\\*" | tail -40
 
+      - name: Show the compiler errors
+        if: failure()
+        run: |
+          grep -E "error:|warning: .*(unused|never)" build.log | sed 's/^ *//' | sort -u | head -40 || true
+
       - name: Keep the logs
         if: always()
         uses: actions/upload-artifact@v4

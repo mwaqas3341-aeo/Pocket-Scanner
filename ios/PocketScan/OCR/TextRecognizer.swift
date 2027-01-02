@@ -93,9 +93,11 @@ private extension VNRecognizedText {
     func rangesOfRecognisedTextByWord() -> [WordRun] {
         let text = string
         guard !text.isEmpty else { return [] }
-        guard let lineBox = boundingBox(for: text.startIndex..<text.endIndex) else {
+        // Vision answers with a rectangle *observation*, not a CGRect.
+        guard let observation = boundingBox(for: text.startIndex..<text.endIndex) else {
             return [WordRun(text: text, box: .zero)]
         }
+        let lineBox = observation.boundingBox
 
         var runs: [WordRun] = []
         let total = max(Double(text.count), 1)
