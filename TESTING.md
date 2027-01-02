@@ -1,6 +1,6 @@
 # PocketScan — test plan
 
-**Version under test:** 1.25.0 (versionCode 40)
+**Version under test:** 1.26.0 (versionCode 41)
 **APK:** https://github.com/mwaqas3341-aeo/Pocket-Scanner/releases/latest
 **Machine-readable index:** [`TESTING-MANIFEST.json`](TESTING-MANIFEST.json)
 **Time needed:** about 45 minutes for the whole list, or 10 minutes for the "smoke" tests (marked 🔥).
@@ -38,7 +38,7 @@ Screenshot:  (optional) build/Logcat text if you have it
 |----|---|------|-------|----------|
 | A-01 | 🔥 | Install | Install the APK on a real phone | App opens to Home with four bottom tabs: Home, Drive, Tools, Profile |
 | A-02 | 🔥 | First-run card | Fresh install, open Home | An introduction card appears once; "Got it" dismisses it for good (relaunch to confirm it stays gone) |
-| A-03 |  | Version | Profile → bottom of screen | "PocketScan v1.25.0" |
+| A-03 |  | Version | Profile → bottom of screen | "PocketScan v1.26.0" |
 | A-04 | 🔥 | Update check (manual) | Profile → **Check now** | A message: either "you are on the latest version" or a newer version with a size |
 | A-05 |  | Auto-check switch | Profile → Updates → turn **Check for new versions** off, relaunch | No automatic check happens; **Check now** still works |
 | A-06 |  | Auto-download on Wi-Fi | With checking and downloading on, and on Wi-Fi, wait for a release | A download starts by itself; one "ready to install" notification appears — no repeated prompts |
@@ -194,6 +194,7 @@ Screenshot:  (optional) build/Logcat text if you have it
 
 | App version | Change to the plan |
 |-------------|--------------------|
+| 1.26.0 | No Android behaviour changed; the release publishes the iPhone app from the same tag (see ios/README.md) |
 | 1.25.0 | Added F-07, F-08 (password-protected PDF import) and I-11, I-12 (tags and folders survive a restore) |
 | 1.24.0 | Fixed A-08 and added A-10 to A-12 (mobile data really starts a waiting update, and the answer sticks) |
 | 1.23.0 | Rewrote B-01 to B-04 (Scan vs Import, border guide on by default) and added B-11, B-12 |

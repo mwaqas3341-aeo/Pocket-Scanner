@@ -1,8 +1,8 @@
 {
   "app": "PocketScan",
   "package": "com.pocketscan.app",
-  "versionName": "1.25.0",
-  "versionCode": 40,
+  "versionName": "1.26.0",
+  "versionCode": 41,
   "apk": "https://github.com/mwaqas3341-aeo/Pocket-Scanner/releases/latest",
   "testPlan": "TESTING.md",
   "updated": "2026-12-31",
