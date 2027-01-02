@@ -1,6 +1,6 @@
 # PocketScan — test plan
 
-**Version under test:** 1.19.0 (versionCode 34)
+**Version under test:** 1.20.0 (versionCode 35)
 **APK:** https://github.com/mwaqas3341-aeo/Pocket-Scanner/releases/latest
 **Machine-readable index:** [`TESTING-MANIFEST.json`](TESTING-MANIFEST.json)
 **Time needed:** about 45 minutes for the whole list, or 10 minutes for the "smoke" tests (marked 🔥).
@@ -140,6 +140,9 @@ Screenshot:  (optional) build/Logcat text if you have it
 | H-07 |  | Export survives leaving | Start a PDF export, immediately leave the app | A progress notification appears; the file still arrives |
 | H-08 |  | Table → Google Sheets | Tools → Table to Sheets → pick an invoice photo | A preview of rows/columns; "Create the Google Sheet" makes a spreadsheet in the PocketScan Drive folder that opens in Sheets |
 | H-09 |  | Prose is refused | Same, with a page of plain paragraphs | "No table found" — it must not upload a one-column sheet |
+| H-10 | 🔥 | Word document | ⋮ → Word document (.docx) → open it in Word / Google Docs | The text is there, editable, one page per sheet, with a page heading |
+| H-11 | 🔥 | One long image | ⋮ → One long image (JPG) → pick a size | One tall JPG containing every page, nothing cut off, pages in order |
+| H-12 |  | Empty document | Word export on a scan with no recognised text | A message saying there is no text yet — not an empty file |
 
 ## I. Google Drive
 
@@ -175,6 +178,7 @@ Screenshot:  (optional) build/Logcat text if you have it
 
 | App version | Change to the plan |
 |-------------|--------------------|
+| 1.20.0 | Added H-10 to H-12 (Word export, one long image, empty document) |
 | 1.19.0 | Added A-05 to A-08 (auto-check / auto-download / mobile-data consent) and A-09 (share) |
 | 1.18.0 | Added G-01/G-02 (model download), A-07 style data consent, size check |
 | 1.17.0 | Added D-02 (text survives back), G-03 to G-09 (edits survive), H-08/H-09 (Sheets), J-06 (theme) |

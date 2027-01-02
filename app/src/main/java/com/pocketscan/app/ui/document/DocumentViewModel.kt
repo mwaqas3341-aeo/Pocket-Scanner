@@ -176,6 +176,91 @@ class DocumentViewModel(
     }
 
     /**
+     * Puts the recognised text into a Word file, so it can be edited on a computer.
+     *
+     * No size question: a `.docx` of plain text is a few kilobytes, so there is nothing to
+     * choose between Good and Excellent here.
+     */
+    fun exportWord() {
+        if (_uiState.value.busy) return
+        scope.launch {
+            _uiState.value = UiState(busy = true, status = "Reading the pages…")
+            try {
+                val file = repository.exportWord(documentId, ocrEngine) { progress ->
+                    _uiState.value = UiState(busy = true, status = progress.label)
+                    ExportCentre.progress(
+                        context = context,
+                        text = progress.label,
+                        done = progress.current,
+                        total = progress.total
+                    )
+                }
+                ExportCentre.cancel(context)
+                _uiState.value = when {
+                    file == null -> UiState(
+                        message = "No text to put in a Word file yet — run Extract text first"
+                    )
+                    ShareUtils.shareFile(
+                        context,
+                        file,
+                        DOCX_MIME,
+                        "Share the Word document"
+                    ) -> UiState(message = "Word document ready · ${humanSize(file.length())}")
+                    else -> UiState(
+                        message = "The Word file was written, but no app could open the share sheet"
+                    )
+                }
+                if (file != null) {
+                    ExportCentre.finish(context, file, DOCX_MIME, "Word document ready")
+                }
+            } catch (t: Throwable) {
+                _uiState.value = UiState(message = "Couldn't build the Word file: ${t.friendly()}")
+            }
+        }
+    }
+
+    /** Every page as one tall JPG, for chats and forms where page breaks are in the way. */
+    fun exportLongImage(quality: ShareQuality = ShareQuality.GOOD) {
+        if (_uiState.value.busy) return
+        scope.launch {
+            _uiState.value = UiState(busy = true, status = "Preparing pages…")
+            try {
+                val export = repository.exportLongImage(documentId, ocrEngine, quality) { progress ->
+                    _uiState.value = UiState(busy = true, status = progress.label)
+                    ExportCentre.progress(
+                        context = context,
+                        text = progress.label,
+                        done = progress.current,
+                        total = progress.total
+                    )
+                }
+                ExportCentre.cancel(context)
+                val file = export?.images?.firstOrNull()
+                if (file == null) {
+                    _uiState.value = UiState(message = "Nothing to export yet")
+                    return@launch
+                }
+                val shared = ShareUtils.shareFile(
+                    context,
+                    file,
+                    "image/jpeg",
+                    "Share the long image"
+                )
+                _uiState.value = UiState(
+                    message = if (shared) {
+                        "One long image ready · ${humanSize(file.length())}"
+                    } else {
+                        "The image was saved, but no app could open the share sheet"
+                    }
+                )
+                ExportCentre.finish(context, file, "image/jpeg", "Long image ready")
+            } catch (t: Throwable) {
+                _uiState.value = UiState(message = "Couldn't join the pages: ${t.friendly()}")
+            }
+        }
+    }
+
+    /**
      * Builds the searchable PDF and puts a password on it, then offers it for sharing.
      *
      * Two steps on purpose: the exporter stays the single place that draws pages and text, and

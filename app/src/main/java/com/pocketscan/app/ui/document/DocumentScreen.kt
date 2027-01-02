@@ -33,6 +33,8 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Description
+import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.NoteAdd
 import androidx.compose.material.icons.filled.Edit
@@ -244,6 +246,22 @@ fun DocumentScreen(
                                 onClick = {
                                     menuOpen = false
                                     pendingExport = PendingExport.IMAGES
+                                }
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Word document (.docx)") },
+                                leadingIcon = { Icon(Icons.Filled.Description, contentDescription = null) },
+                                onClick = {
+                                    menuOpen = false
+                                    viewModel.exportWord()
+                                }
+                            )
+                            DropdownMenuItem(
+                                text = { Text("One long image (JPG)") },
+                                leadingIcon = { Icon(Icons.Filled.Image, contentDescription = null) },
+                                onClick = {
+                                    menuOpen = false
+                                    pendingExport = PendingExport.LONG_IMAGE
                                 }
                             )
                             DropdownMenuItem(
@@ -468,6 +486,7 @@ fun DocumentScreen(
                 PendingExport.PDF -> "PDF file size"
                 PendingExport.IMAGES -> "JPG file size"
                 PendingExport.GALLERY -> "Gallery image size"
+                PendingExport.LONG_IMAGE -> "Long image width"
             },
             confirmLabel = if (target == PendingExport.GALLERY) "Save to gallery" else "Share",
             onDismiss = { pendingExport = null },
@@ -477,6 +496,7 @@ fun DocumentScreen(
                     PendingExport.PDF -> viewModel.exportSearchablePdf(quality)
                     PendingExport.IMAGES -> viewModel.exportSearchableImages(quality)
                     PendingExport.GALLERY -> saveToGallery(quality)
+                    PendingExport.LONG_IMAGE -> viewModel.exportLongImage(quality)
                 }
             }
         )
@@ -687,7 +707,7 @@ private fun PageCard(
 }
 
 /** Which output the size question is for. */
-private enum class PendingExport { PDF, IMAGES, GALLERY }
+private enum class PendingExport { PDF, IMAGES, GALLERY, LONG_IMAGE }
 
 /**
  * Asks for the password that will lock the exported PDF. Two fields, because a password typed

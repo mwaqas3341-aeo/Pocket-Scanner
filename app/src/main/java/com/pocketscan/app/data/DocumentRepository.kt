@@ -15,6 +15,7 @@ import com.pocketscan.app.scan.Adjustments
 import com.pocketscan.app.scan.AnnotationOp
 import com.pocketscan.app.scan.PageAnnotator
 import com.pocketscan.app.scan.TableDetector
+import com.pocketscan.app.scan.WordExporter
 import com.pocketscan.app.scan.NormQuad
 import com.pocketscan.app.scan.PdfExporter
 import com.pocketscan.app.scan.PdfPage
@@ -721,6 +722,127 @@ class DocumentRepository(
         pdfExporter.export(pdfPages, sanitize(document.name), null)
     }
 
+    // ------------------------------------------------------- word & long image
+
+    /**
+     * Writes the document's text into a real `.docx` that Word, Google Docs or Pages can open
+     * and edit.
+     *
+     * The text used is the stored page text, not a fresh reading, so a correction the user typed
+     * goes into the Word file — the same rule the PDF text layer follows.
+     */
+    suspend fun exportWord(
+        documentId: String,
+        engine: OcrEngine,
+        onProgress: (OcrProgress) -> Unit = {}
+    ): File? = withContext(Dispatchers.Default) {
+        val document = dao.getDocument(documentId) ?: return@withContext null
+        val pages = dao.getPages(documentId)
+        if (pages.isEmpty()) return@withContext null
+
+        val sections = ArrayList<WordExporter.Section>(pages.size)
+        pages.forEachIndexed { index, page ->
+            onProgress(
+                OcrProgress(index + 1, pages.size, "Reading page ${index + 1} of ${pages.size}…")
+            )
+            val bitmap = imageStore.loadBitmap(
+                page.displayPath,
+                DocumentProcessor.MAX_OUTPUT_DIMENSION
+            )
+            if (bitmap != null) ensurePageOcr(page, bitmap, engine)
+            val text = dao.getPage(page.id)?.ocrText.orEmpty()
+            sections.add(
+                WordExporter.Section(
+                    title = if (pages.size == 1) document.name else "Page ${index + 1}",
+                    text = text
+                )
+            )
+        }
+
+        onProgress(OcrProgress(pages.size, pages.size, "Writing the Word file…"))
+        refreshDocumentText(documentId)
+        val target = File(imageStore.exportsDir(), sanitize(document.name) + ".docx")
+        WordExporter.write(target, document.name, sections)
+    }
+
+    /**
+     * Stitches every page into **one tall JPG** — the format people actually want when a
+     * document is going into a chat, a form, or a note and page breaks are just in the way.
+     *
+     * The width is chosen so the finished image fits a sane pixel budget: a 40-page scan would
+     * otherwise need a gigabyte of bitmap. Text is embedded in the JPEG metadata as usual, so the
+     * long image stays searchable outside the app.
+     */
+    suspend fun exportLongImage(
+        documentId: String,
+        engine: OcrEngine,
+        quality: ShareQuality = ShareQuality.GOOD,
+        onProgress: (OcrProgress) -> Unit = {}
+    ): ImageExport? = withContext(Dispatchers.Default) {
+        val document = dao.getDocument(documentId) ?: return@withContext null
+        val pages = dao.getPages(documentId)
+        if (pages.isEmpty()) return@withContext null
+
+        val bitmaps = ArrayList<Bitmap>(pages.size)
+        val texts = StringBuilder()
+
+        try {
+            pages.forEachIndexed { index, page ->
+                onProgress(
+                    OcrProgress(index + 1, pages.size, "Reading page ${index + 1} of ${pages.size}…")
+                )
+                val bitmap = imageStore.loadBitmap(page.displayPath, quality.maxDimension)
+                    ?: return@forEachIndexed
+                bitmaps.add(bitmap)
+                ensurePageOcr(page, bitmap, engine)
+                val text = dao.getPage(page.id)?.ocrText.orEmpty()
+                texts.append(text).append("\n")
+            }
+            if (bitmaps.isEmpty()) return@withContext null
+
+            onProgress(OcrProgress(pages.size, pages.size, "Joining the pages into one image…"))
+
+            val aspectTotal = bitmaps.sumOf { bitmap -> bitmap.height.toDouble() / bitmap.width }
+            // 12 megapixels at 16 bits a pixel is ~24 MB, which every phone can allocate for one
+            // image; anything larger risks an OutOfMemoryError on an older device.
+            val width = kotlin.math.sqrt(MAX_LONG_IMAGE_PIXELS / aspectTotal)
+                .toInt()
+                .coerceIn(480, LONG_IMAGE_MAX_WIDTH)
+            val height = (width * aspectTotal).toInt().coerceIn(1, LONG_IMAGE_MAX_PIXELS)
+
+            val joined = Bitmap.createBitmap(width, height, Bitmap.Config.RGB_565)
+            val canvas = android.graphics.Canvas(joined)
+            canvas.drawColor(android.graphics.Color.WHITE)
+            val paint = android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG)
+
+            var top = 0f
+            bitmaps.forEach { bitmap ->
+                val drawnHeight = bitmap.height.toFloat() * width / bitmap.width
+                canvas.drawBitmap(
+                    bitmap,
+                    null,
+                    android.graphics.RectF(0f, top, width.toFloat(), top + drawnHeight),
+                    paint
+                )
+                top += drawnHeight
+            }
+
+            val folder = imageStore.createExportFolder(document.name)
+            val file = imageStore.writeSearchableJpeg(
+                directory = folder,
+                fileName = sanitize(document.name) + "_long.jpg",
+                bitmap = joined,
+                ocrText = texts.toString().trim(),
+                jpegQuality = quality.jpegQuality
+            )
+            joined.recycle()
+            refreshDocumentText(documentId)
+            ImageExport(images = listOf(file), textFile = null, folder = folder)
+        } finally {
+            bitmaps.forEach { bitmap -> runCatching { bitmap.recycle() } }
+        }
+    }
+
     // ------------------------------------------------------------ table → sheets
 
     /** A table pulled out of a scan, with the CSV file that was written for it. */
@@ -1136,6 +1258,13 @@ class DocumentRepository(
     private companion object {
         /** Long edge used when a crop is rendered. Big enough to print, small enough to be quick. */
         const val CROP_SOURCE_DIM = 2600
+
+        /** Pixel ceiling for a stitched image (≈24 MB of RGB_565) — fits any phone's heap. */
+        const val MAX_LONG_IMAGE_PIXELS = 12_000_000.0
+        const val LONG_IMAGE_MAX_WIDTH = 1600
+
+        /** Android bitmaps cannot exceed 32,767 px in either direction. */
+        const val LONG_IMAGE_MAX_PIXELS = 30_000
     }
 
     private suspend fun reindex(documentId: String) {
