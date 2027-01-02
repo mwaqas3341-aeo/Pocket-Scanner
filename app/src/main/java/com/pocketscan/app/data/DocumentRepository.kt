@@ -26,6 +26,7 @@ import com.pocketscan.app.stamp.StampPlacement
 import com.pocketscan.app.stamp.StampRenderer
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.UUID
@@ -57,8 +58,18 @@ class DocumentRepository(
     private val namer: NamePreferences
 ) {
 
-    fun documents(query: String, folderId: String? = null): Flow<List<DocumentEntity>> =
-        dao.observeDocuments(query, folderId)
+    /**
+     * The library list. [query] matches the name, the recognised text **and the labels**;
+     * [tag] narrows to one label without touching the search box, so a filter survives a search.
+     */
+    fun documents(
+        query: String,
+        folderId: String? = null,
+        tag: String? = null
+    ): Flow<List<DocumentEntity>> = dao.observeDocuments(query, folderId, tag)
+
+    /** Every label in use, alphabetical and de-duplicated regardless of case. */
+    fun tags(): Flow<List<String>> = dao.observeTagRows().map { rows -> TagCodec.merge(rows) }
 
     /** Everything in the trash, newest deletion first. */
     fun trash(): Flow<List<DocumentEntity>> = dao.observeTrash()
@@ -256,6 +267,21 @@ class DocumentRepository(
         doomed.forEach { deleteDocument(it.id) }
         doomed.size
     }
+
+    // --------------------------------------------------------------------- tags
+
+    /** Replaces the labels on one scan; the library order is left alone on purpose. */
+    suspend fun setDocumentTags(documentId: String, tags: List<String>) =
+        withContext(Dispatchers.IO) { dao.setTags(documentId, TagCodec.join(tags)) }
+
+    /** Same, for a multi-select: every chosen scan ends up with exactly these labels. */
+    suspend fun setDocumentTags(documentIds: List<String>, tags: List<String>) {
+        val joined = TagCodec.join(tags)
+        withContext(Dispatchers.IO) { documentIds.forEach { id -> dao.setTags(id, joined) } }
+    }
+
+    /** The labels on one scan, read from the row the screen already holds. */
+    fun tagsOf(document: DocumentEntity): List<String> = TagCodec.parse(document.tags)
 
     // ------------------------------------------------------------------ folders
 

@@ -54,14 +54,23 @@ class LibraryViewModel(
     private val folderFilter = MutableStateFlow<String?>(null)
     val activeFolder: StateFlow<String?> = folderFilter.asStateFlow()
 
+    /** Which label the list is narrowed to; null = every scan, labelled or not. */
+    private val tagFilter = MutableStateFlow<String?>(null)
+    val activeTag: StateFlow<String?> = tagFilter.asStateFlow()
+
     val folders: StateFlow<List<FolderEntity>> = repository.folders()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    /** Every label in use, for the filter strip and the editor's suggestions. */
+    val allTags: StateFlow<List<String>> = repository.tags()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     val documents: StateFlow<List<DocumentEntity>> = combine(
         query.debounce { if (it.isBlank()) 0L else 250L },
-        folderFilter
-    ) { text, folder -> text to folder }
-        .flatMapLatest { (text, folder) -> repository.documents(text, folder) }
+        folderFilter,
+        tagFilter
+    ) { text, folder, tag -> Triple(text, folder, tag) }
+        .flatMapLatest { (text, folder, tag) -> repository.documents(text, folder, tag) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     /** Individual page hits, so a search can point at the exact JPG. */
@@ -111,6 +120,40 @@ class LibraryViewModel(
     fun setFolder(folderId: String?) {
         folderFilter.value = folderId
         clearSelection()
+    }
+
+    /** Narrows the list to one label; tapping the same label again clears it. */
+    fun setTag(tag: String?) {
+        tagFilter.value = if (tag != null && tag.equals(tagFilter.value, ignoreCase = true)) {
+            null
+        } else {
+            tag
+        }
+    }
+
+    /**
+     * Writes the tags shown in the dialog onto each selected scan.
+     *
+     * All of them get the same tags — that is the point of tagging a selection ("these are the
+     * March receipts"). It replaces what each scan had rather than merging, because the dialog
+     * opens showing exactly those tags, so what you see is what gets saved.
+     */
+    fun setTags(documentIds: List<String>, tags: List<String>) {
+        if (documentIds.isEmpty()) return
+        viewModelScope.launch {
+            repository.setDocumentTags(documentIds, tags)
+            _selection.value = emptySet()
+            _uiState.update { current ->
+                current.copy(
+                    message = when {
+                        tags.isEmpty() && documentIds.size == 1 -> "Tags removed"
+                        tags.isEmpty() -> "Tags removed from ${documentIds.size} scans"
+                        documentIds.size == 1 -> "Tagged with ${tags.joinToString(", ")}"
+                        else -> "${documentIds.size} scans tagged with ${tags.joinToString(", ")}"
+                    }
+                )
+            }
+        }
     }
 
     suspend fun createFolder(name: String): FolderEntity = repository.createFolder(name)

@@ -1,6 +1,6 @@
 # PocketScan — test plan
 
-**Version under test:** 1.20.0 (versionCode 35)
+**Version under test:** 1.21.0 (versionCode 36)
 **APK:** https://github.com/mwaqas3341-aeo/Pocket-Scanner/releases/latest
 **Machine-readable index:** [`TESTING-MANIFEST.json`](TESTING-MANIFEST.json)
 **Time needed:** about 45 minutes for the whole list, or 10 minutes for the "smoke" tests (marked 🔥).
@@ -171,6 +171,10 @@ Screenshot:  (optional) build/Logcat text if you have it
 | J-06 | 🔥 | Theme | Profile → Theme → Always dark, then Always light | The whole app repaints immediately, including after relaunch |
 | J-07 |  | Font scale | Phone settings → font size largest, reopen the app | Nothing is clipped or overlapping |
 | J-08 |  | Empty states | Open Home, Drive and Trash with no data | Sensible empty messages, no crashes |
+| J-09 | 🔥 | Tag one scan | Open a scan → ⋮ → **Tags** → type "tax" → **+** → **Save** | A chip appears in the dialog; after saving, `#tax` shows under the scan in the list and in its title bar |
+| J-10 |  | Tag several at once | Long-press two scans → tag icon in the top bar → add "March" → **Save** | Both scans end up with exactly that tag; the message says 2 scans |
+| J-11 |  | Filter by tag | Tap a tag chip above the list | Only tagged scans are listed; **Any tag** brings everything back |
+| J-12 |  | A tag is searchable | Search for the tag's word ("tax") | The tagged scans are found, even when that word is on no page |
 
 ---
 
@@ -178,6 +182,7 @@ Screenshot:  (optional) build/Logcat text if you have it
 
 | App version | Change to the plan |
 |-------------|--------------------|
+| 1.21.0 | Added J-09 to J-12 (tags: one scan, several scans, filter, searchable) |
 | 1.20.0 | Added H-10 to H-12 (Word export, one long image, empty document) |
 | 1.19.0 | Added A-05 to A-08 (auto-check / auto-download / mobile-data consent) and A-09 (share) |
 | 1.18.0 | Added G-01/G-02 (model download), A-07 style data consent, size check |

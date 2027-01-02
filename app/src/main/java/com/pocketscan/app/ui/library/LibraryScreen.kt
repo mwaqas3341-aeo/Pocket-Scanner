@@ -39,6 +39,7 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DriveFileMove
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Label
 import androidx.compose.material.icons.filled.DocumentScanner
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.MoreVert
@@ -87,11 +88,13 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.pocketscan.app.BuildConfig
+import com.pocketscan.app.data.TagCodec
 import com.pocketscan.app.data.db.DocumentEntity
 import com.pocketscan.app.scan.ShareQuality
 import com.pocketscan.app.ui.share.ShareQualityDialog
 import com.pocketscan.app.data.db.PageMatch
 import com.pocketscan.app.ui.components.FileImage
+import com.pocketscan.app.ui.components.TagDialog
 import com.pocketscan.app.ui.components.HomeTab
 import com.pocketscan.app.ui.components.NewScanSheet
 import com.pocketscan.app.ui.components.PocketScanBottomBar
@@ -131,6 +134,8 @@ fun LibraryScreen(
     val selectedIds by viewModel.selection.collectAsStateWithLifecycle()
     val folders by viewModel.folders.collectAsStateWithLifecycle()
     val activeFolder by viewModel.activeFolder.collectAsStateWithLifecycle()
+    val activeTag by viewModel.activeTag.collectAsStateWithLifecycle()
+    val allTags by viewModel.allTags.collectAsStateWithLifecycle()
 
     var searchQuery by remember { mutableStateOf("") }
     var showSourceSheet by remember { mutableStateOf(false) }
@@ -142,6 +147,8 @@ fun LibraryScreen(
     var pendingExport by remember { mutableStateOf<PendingExport?>(null) }
     var showDeleteSelected by remember { mutableStateOf(false) }
     var showMoveToFolder by remember { mutableStateOf(false) }
+    // Which scans the tag dialog is editing: one id from a row, many from a selection.
+    var tagTarget by remember { mutableStateOf<List<String>?>(null) }
 
     val snackbarHostState = remember { SnackbarHostState() }
     val appContext = androidx.compose.ui.platform.LocalContext.current
@@ -214,6 +221,9 @@ fun LibraryScreen(
                         )
                     },
                     actions = {
+                        IconButton(onClick = { tagTarget = selectedIds.toList() }) {
+                            Icon(Icons.Filled.Label, contentDescription = "Tag the selection")
+                        }
                         IconButton(onClick = { showMoveToFolder = true }) {
                             Icon(Icons.Filled.DriveFileMove, contentDescription = "Move to folder")
                         }
@@ -466,6 +476,17 @@ fun LibraryScreen(
                     }
                 }
 
+                // Only once something is tagged: an empty strip would be a puzzle, not a filter.
+                if (!searchActive && allTags.isNotEmpty()) {
+                    item(key = "tag-chips") {
+                        TagChipRow(
+                            tags = allTags,
+                            activeTag = activeTag,
+                            onSelect = { viewModel.setTag(it) }
+                        )
+                    }
+                }
+
                 if (documents.isEmpty() && !uiState.busy && !searchActive) {
                     item(key = "empty") {
                         EmptyLibrary(
@@ -515,6 +536,7 @@ fun LibraryScreen(
                             },
                             onLongClick = { viewModel.toggleSelection(document.id) },
                             onRename = { renameTarget = document },
+                            onEditTags = { tagTarget = listOf(document.id) },
                             onSharePdf = {
                                 pendingExport = PendingExport(
                                     kind = PendingExportKind.SHARE,
@@ -577,6 +599,24 @@ fun LibraryScreen(
             onPdf = {
                 showSourceSheet = false
                 onImportPdf()
+            }
+        )
+    }
+
+    tagTarget?.let { ids ->
+        // Edited from a row: start from that scan's tags. From a selection: start from the first
+        // one's, because every scan in the selection is about to get the same list anyway.
+        val startingPoint = documents.firstOrNull { document -> ids.contains(document.id) }
+            ?.let { document -> TagCodec.parse(document.tags) }
+            .orEmpty()
+        TagDialog(
+            title = if (ids.size == 1) "Tags on this scan" else "Tags for ${ids.size} scans",
+            initialTags = startingPoint,
+            suggestions = allTags,
+            onDismiss = { tagTarget = null },
+            onSave = { tags ->
+                viewModel.setTags(ids, tags)
+                tagTarget = null
             }
         )
     }
@@ -706,6 +746,7 @@ private fun DocumentRow(
     onClick: () -> Unit,
     onLongClick: () -> Unit,
     onRename: () -> Unit,
+    onEditTags: () -> Unit,
     onSharePdf: () -> Unit,
     onDelete: () -> Unit
 ) {
@@ -752,6 +793,17 @@ private fun DocumentRow(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+                val tags = TagCodec.parse(document.tags)
+                if (tags.isNotEmpty()) {
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        text = tags.joinToString("  ") { "#$it" },
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.secondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
                 if (!document.ocrText.isNullOrBlank()) {
                     Spacer(Modifier.height(2.dp))
                     Text(
@@ -797,6 +849,14 @@ private fun DocumentRow(
                         onClick = {
                             menuOpen = false
                             onRename()
+                        }
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Tags") },
+                        leadingIcon = { Icon(Icons.Filled.Label, contentDescription = null) },
+                        onClick = {
+                            menuOpen = false
+                            onEditTags()
                         }
                     )
                     DropdownMenuItem(
@@ -971,6 +1031,42 @@ private fun FolderChipRow(
                 leadingIcon = {
                     Icon(
                         Icons.Filled.CreateNewFolder,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
+            )
+        }
+    }
+}
+
+/** The tag strip: one chip per tag in use, plus "Any tag" to clear the filter. */
+@Composable
+private fun TagChipRow(
+    tags: List<String>,
+    activeTag: String?,
+    onSelect: (String?) -> Unit
+) {
+    LazyRow(
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        contentPadding = PaddingValues(vertical = 2.dp)
+    ) {
+        item(key = "any-tag") {
+            FilterChip(
+                selected = activeTag == null,
+                onClick = { onSelect(null) },
+                label = { Text("Any tag") }
+            )
+        }
+        items(tags, key = { it }) { tag ->
+            val selected = activeTag != null && activeTag.equals(tag, ignoreCase = true)
+            FilterChip(
+                selected = selected,
+                onClick = { onSelect(if (selected) null else tag) },
+                label = { Text(tag) },
+                leadingIcon = {
+                    Icon(
+                        Icons.Filled.Label,
                         contentDescription = null,
                         modifier = Modifier.size(16.dp)
                     )

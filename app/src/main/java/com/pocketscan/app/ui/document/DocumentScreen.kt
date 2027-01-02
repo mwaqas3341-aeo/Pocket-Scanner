@@ -34,6 +34,7 @@ import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Description
+import androidx.compose.material.icons.filled.Label
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.NoteAdd
@@ -89,6 +90,7 @@ import kotlinx.coroutines.launch
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.pocketscan.app.data.db.PageEntity
 import com.pocketscan.app.ui.components.FileImage
+import com.pocketscan.app.ui.components.TagDialog
 import com.pocketscan.app.ui.components.ScanSourceSheet
 import com.pocketscan.app.ui.containerFactory
 import com.pocketscan.app.ui.library.RenameDialog
@@ -126,12 +128,14 @@ fun DocumentScreen(
     val document by viewModel.document.collectAsStateWithLifecycle()
     val pages by viewModel.pages.collectAsStateWithLifecycle()
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val allTags by viewModel.allTags.collectAsStateWithLifecycle()
 
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
 
     var showSourceSheet by remember { mutableStateOf(false) }
     var showRename by remember { mutableStateOf(false) }
+    var showTags by remember { mutableStateOf(false) }
     var showDelete by remember { mutableStateOf(false) }
     var menuOpen by remember { mutableStateOf(false) }
     var showStampPages by remember { mutableStateOf(false) }
@@ -194,10 +198,15 @@ fun DocumentScreen(
                             overflow = TextOverflow.Ellipsis
                         )
                         document?.let {
+                            val tags = com.pocketscan.app.data.TagCodec.parse(it.tags)
                             Text(
-                                text = "${it.pageCount} page${if (it.pageCount == 1) "" else "s"} · ${formatDateTime(it.updatedAt)}",
+                                text = "${it.pageCount} page${if (it.pageCount == 1) "" else "s"} · " +
+                                    formatDateTime(it.updatedAt) +
+                                    if (tags.isEmpty()) "" else " · " + tags.joinToString(", "),
                                 style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     }
@@ -222,6 +231,14 @@ fun DocumentScreen(
                                 onClick = {
                                     menuOpen = false
                                     showRename = true
+                                }
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Tags") },
+                                leadingIcon = { Icon(Icons.Filled.Label, contentDescription = null) },
+                                onClick = {
+                                    menuOpen = false
+                                    showTags = true
                                 }
                             )
                             DropdownMenuItem(
@@ -464,6 +481,19 @@ fun DocumentScreen(
                 galleryLauncher.launch(
                     PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
                 )
+            }
+        )
+    }
+
+    if (showTags) {
+        TagDialog(
+            title = "Tags on this scan",
+            initialTags = com.pocketscan.app.data.TagCodec.parse(document?.tags),
+            suggestions = allTags,
+            onDismiss = { showTags = false },
+            onSave = { tags ->
+                viewModel.setTags(tags)
+                showTags = false
             }
         )
     }

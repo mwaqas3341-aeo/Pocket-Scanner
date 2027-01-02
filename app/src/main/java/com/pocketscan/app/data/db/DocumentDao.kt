@@ -17,11 +17,32 @@ interface DocumentDao {
           AND (folderId = :folderId OR :folderId IS NULL)
           AND (:query = ''
                OR name LIKE '%' || :query || '%'
-               OR (ocrText IS NOT NULL AND ocrText LIKE '%' || :query || '%'))
+               OR (ocrText IS NOT NULL AND ocrText LIKE '%' || :query || '%')
+               OR (tags != '' AND tags LIKE '%' || :query || '%'))
+          AND (:tag IS NULL OR :tag = ''
+               OR instr(',' || lower(tags) || ',', ',' || lower(:tag) || ',') > 0)
         ORDER BY updatedAt DESC
         """
     )
-    fun observeDocuments(query: String, folderId: String?): Flow<List<DocumentEntity>>
+    fun observeDocuments(query: String, folderId: String?, tag: String?): Flow<List<DocumentEntity>>
+
+    /**
+     * The stored label column of every live scan.
+     *
+     * Splitting happens in Kotlin ([com.pocketscan.app.data.TagCodec.merge]) rather than in SQL:
+     * SQLite cannot split a string without a recursive CTE, and the list is small enough that the
+     * cost of doing it once per emission is irrelevant next to saving a second table.
+     */
+    @Query("SELECT tags FROM documents WHERE deletedAt IS NULL AND tags != ''")
+    fun observeTagRows(): Flow<List<String>>
+
+    /**
+     * Replaces the labels on one scan. `updatedAt` is deliberately untouched: filing a scan is
+     * not editing it, and the library is sorted by `updatedAt DESC`, so tagging must not shuffle
+     * the list the user is looking at.
+     */
+    @Query("UPDATE documents SET tags = :tags WHERE id = :id")
+    suspend fun setTags(id: String, tags: String)
 
     /** Page-level hits — every JPG is individually searchable. */
     @Query(

@@ -1,8 +1,8 @@
 {
   "app": "PocketScan",
   "package": "com.pocketscan.app",
-  "versionName": "1.20.0",
-  "versionCode": 35,
+  "versionName": "1.21.0",
+  "versionCode": 36,
   "apk": "https://github.com/mwaqas3341-aeo/Pocket-Scanner/releases/latest",
   "testPlan": "TESTING.md",
   "updated": "2026-12-31",
@@ -878,6 +878,42 @@
           "id": "J-08",
           "smoke": false,
           "title": "Empty states are sensible",
+          "status": "untested",
+          "device": "",
+          "android": "",
+          "note": ""
+        },
+        {
+          "id": "J-09",
+          "smoke": true,
+          "title": "Tag one scan from its Tags dialog",
+          "status": "untested",
+          "device": "",
+          "android": "",
+          "note": ""
+        },
+        {
+          "id": "J-10",
+          "smoke": false,
+          "title": "Tag several scans at once from a selection",
+          "status": "untested",
+          "device": "",
+          "android": "",
+          "note": ""
+        },
+        {
+          "id": "J-11",
+          "smoke": false,
+          "title": "Filter the library by one tag",
+          "status": "untested",
+          "device": "",
+          "android": "",
+          "note": ""
+        },
+        {
+          "id": "J-12",
+          "smoke": false,
+          "title": "Search finds a scan by its tag",
           "status": "untested",
           "device": "",
           "android": "",

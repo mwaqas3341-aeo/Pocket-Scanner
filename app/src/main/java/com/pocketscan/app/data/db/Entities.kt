@@ -21,6 +21,14 @@ data class DocumentEntity(
     /** Which folder it sits in, null = unfiled. */
     val folderId: String? = null,
     /**
+     * Comma-separated labels ("tax,March"), written only through
+     * [com.pocketscan.app.data.TagCodec] so the format cannot drift.
+     *
+     * The explicit SQL default keeps the v4→v5 ALTER and a fresh install identical; Room
+     * compares column defaults when it validates a migration.
+     */
+    @ColumnInfo(defaultValue = "''") val tags: String = "",
+    /**
      * When it was moved to the trash. Null means it is a live document.
      *
      * Deleting is a two-step affair on purpose: the row and its files survive until the trash

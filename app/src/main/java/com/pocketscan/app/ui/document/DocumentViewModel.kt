@@ -51,11 +51,29 @@ class DocumentViewModel(
     val pages: StateFlow<List<PageEntity>> = repository.pages(documentId)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
+    /** Every tag already in use, so the dialog offers them instead of making the user type them. */
+    val allTags: StateFlow<List<String>> = repository.tags()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
     private val _uiState = MutableStateFlow(UiState())
     val uiState: StateFlow<UiState> = _uiState.asStateFlow()
 
     fun rename(name: String) {
         viewModelScope.launch { repository.renameDocument(documentId, name) }
+    }
+
+    /** Replaces this scan's tags. Filing a scan deliberately does not touch its date. */
+    fun setTags(tags: List<String>) {
+        viewModelScope.launch {
+            repository.setDocumentTags(documentId, tags)
+            _uiState.value = UiState(
+                message = if (tags.isEmpty()) {
+                    "Tags removed"
+                } else {
+                    "Tagged with ${tags.joinToString(", ")}"
+                }
+            )
+        }
     }
 
     fun deleteDocument(onDeleted: () -> Unit) {
