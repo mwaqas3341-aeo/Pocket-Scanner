@@ -784,12 +784,19 @@ class DriveBackupManager(
             )
         }
 
+        // Labels and the folder travel *inside* the archive, by name: a folder row on the next
+        // phone is a different row, so the name is the only thing that can be matched.
+        val folderName = document.folderId
+            ?.let { folderId -> repository.getFolder(folderId)?.name }
+
         val manifest = DocumentArchive.manifestOf(
             documentId = document.id,
             name = document.name,
             createdAt = document.createdAt,
             updatedAt = document.updatedAt,
-            pages = manifestPages
+            pages = manifestPages,
+            tags = document.tags,
+            folderName = folderName
         )
 
         val zip = File(cacheDir(), archiveName(document.id))

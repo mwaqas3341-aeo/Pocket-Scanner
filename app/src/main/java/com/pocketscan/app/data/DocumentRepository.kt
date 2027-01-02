@@ -509,7 +509,10 @@ class DocumentRepository(
                 updatedAt = restored.updatedAt.takeIf { it > 0 } ?: System.currentTimeMillis(),
                 pageCount = restored.pages.size,
                 thumbnailPath = null,
-                ocrText = null
+                ocrText = null,
+                // Labels and the folder came in the archive (format v2). A v1 archive has
+                // neither, and restoring one simply lands the scan unfiled and unlabelled.
+                tags = TagCodec.join(TagCodec.parse(restored.tags))
             )
         )
 
@@ -544,9 +547,26 @@ class DocumentRepository(
             dao.deleteDocument(restored.id)
             return@withContext false
         }
+        folderNamed(restored.folderName)?.let { folder ->
+            dao.setDocumentFolder(restored.id, folder.id)
+        }
         refreshDocumentText(restored.id)
         refreshMeta(restored.id)
         true
+    }
+
+    /**
+     * The local folder with this name, created if the phone does not have it yet.
+     *
+     * Matched ignoring case and surrounding spaces, because "Invoices" and "invoices " are the
+     * same folder as far as a person is concerned, and a restore should not produce two.
+     */
+    private suspend fun folderNamed(name: String?): FolderEntity? {
+        val wanted = name?.trim().orEmpty()
+        if (wanted.isEmpty()) return null
+        dao.getFolders().firstOrNull { folder -> folder.name.equals(wanted, ignoreCase = true) }
+            ?.let { return it }
+        return createFolder(wanted)
     }
 
     suspend fun page(pageId: String): PageEntity? = withContext(Dispatchers.IO) {

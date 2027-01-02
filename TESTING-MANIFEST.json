@@ -1,8 +1,8 @@
 {
   "app": "PocketScan",
   "package": "com.pocketscan.app",
-  "versionName": "1.24.0",
-  "versionCode": 39,
+  "versionName": "1.25.0",
+  "versionCode": 40,
   "apk": "https://github.com/mwaqas3341-aeo/Pocket-Scanner/releases/latest",
   "testPlan": "TESTING.md",
   "updated": "2026-12-31",
@@ -552,6 +552,24 @@
           "device": "",
           "android": "",
           "note": ""
+        },
+        {
+          "id": "F-07",
+          "smoke": true,
+          "title": "A password-protected PDF asks for the password and imports",
+          "status": "untested",
+          "device": "",
+          "android": "",
+          "note": ""
+        },
+        {
+          "id": "F-08",
+          "smoke": false,
+          "title": "A wrong password is a message, not a dead end",
+          "status": "untested",
+          "device": "",
+          "android": "",
+          "note": ""
         }
       ]
     },
@@ -872,6 +890,24 @@
           "id": "I-10",
           "smoke": false,
           "title": "Folders exist in Drive with their scans",
+          "status": "untested",
+          "device": "",
+          "android": "",
+          "note": ""
+        },
+        {
+          "id": "I-11",
+          "smoke": true,
+          "title": "Tags and folder placement survive a restore",
+          "status": "untested",
+          "device": "",
+          "android": "",
+          "note": ""
+        },
+        {
+          "id": "I-12",
+          "smoke": false,
+          "title": "A backup from an older version still restores",
           "status": "untested",
           "device": "",
           "android": "",

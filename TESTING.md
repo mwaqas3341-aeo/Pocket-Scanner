@@ -1,6 +1,6 @@
 # PocketScan — test plan
 
-**Version under test:** 1.24.0 (versionCode 39)
+**Version under test:** 1.25.0 (versionCode 40)
 **APK:** https://github.com/mwaqas3341-aeo/Pocket-Scanner/releases/latest
 **Machine-readable index:** [`TESTING-MANIFEST.json`](TESTING-MANIFEST.json)
 **Time needed:** about 45 minutes for the whole list, or 10 minutes for the "smoke" tests (marked 🔥).
@@ -38,7 +38,7 @@ Screenshot:  (optional) build/Logcat text if you have it
 |----|---|------|-------|----------|
 | A-01 | 🔥 | Install | Install the APK on a real phone | App opens to Home with four bottom tabs: Home, Drive, Tools, Profile |
 | A-02 | 🔥 | First-run card | Fresh install, open Home | An introduction card appears once; "Got it" dismisses it for good (relaunch to confirm it stays gone) |
-| A-03 |  | Version | Profile → bottom of screen | "PocketScan v1.24.0" |
+| A-03 |  | Version | Profile → bottom of screen | "PocketScan v1.25.0" |
 | A-04 | 🔥 | Update check (manual) | Profile → **Check now** | A message: either "you are on the latest version" or a newer version with a size |
 | A-05 |  | Auto-check switch | Profile → Updates → turn **Check for new versions** off, relaunch | No automatic check happens; **Check now** still works |
 | A-06 |  | Auto-download on Wi-Fi | With checking and downloading on, and on Wi-Fi, wait for a release | A download starts by itself; one "ready to install" notification appears — no repeated prompts |
@@ -117,6 +117,8 @@ Screenshot:  (optional) build/Logcat text if you have it
 | F-04 |  | ID card | Tools → ID card → pick front and back | One A4 page with both sides at 85.6 × 54 mm proportions, framed and stacked |
 | F-05 |  | Merge | Tools → Merge → pick two scans → merge | One document in the order chosen |
 | F-06 |  | Import PDF | Home → Scan → PDF file → pick a PDF → import pages 1–2 | Two pages added at scan resolution and readable |
+| F-07 | 🔥 | Import a locked PDF | **Import** → PDF file → pick a PDF that asks for a password | A dialog asks for the password; typing it correctly shows the pages. Wrong password says so and lets you try again — it must **not** say "damaged" |
+| F-08 |  | Wrong password is not a dead end | On that dialog, type a wrong password twice, then cancel | The message names the password, the picker still works, and no half-imported scan is left behind |
 
 ## G. Text recognition and text editing (the one that used to lose edits)
 
@@ -166,6 +168,8 @@ Screenshot:  (optional) build/Logcat text if you have it
 | I-08 |  | Rename in Drive | Rename a file in the Drive tab | Drive shows the new name |
 | I-09 |  | Trash agrees with Drive | Delete a scan permanently, empty the trash | Its Drive archive is gone too |
 | I-10 |  | Folders | Create a folder, scan into it, back up | The folder exists in Drive with the scan inside |
+| I-11 | 🔥 | Tags and folders come back | Tag a scan, put it in a folder, back up, then **Settings → Apps → PocketScan → Storage → Clear data**, reopen and **Restore** | The scan returns **with its tags and inside its folder** — this is the case that used to lose both |
+| I-12 |  | An old backup still restores | Restore a backup made by v1.24 or earlier | Every scan comes back (unlabelled and unfiled, which is all that backup ever knew) — nothing is skipped or corrupted |
 
 ## J. Home, naming, trash, appearance
 
@@ -190,6 +194,7 @@ Screenshot:  (optional) build/Logcat text if you have it
 
 | App version | Change to the plan |
 |-------------|--------------------|
+| 1.25.0 | Added F-07, F-08 (password-protected PDF import) and I-11, I-12 (tags and folders survive a restore) |
 | 1.24.0 | Fixed A-08 and added A-10 to A-12 (mobile data really starts a waiting update, and the answer sticks) |
 | 1.23.0 | Rewrote B-01 to B-04 (Scan vs Import, border guide on by default) and added B-11, B-12 |
 | 1.22.0 | Added G-10 to G-12 (choose a script, its silent download, back to Latin) |

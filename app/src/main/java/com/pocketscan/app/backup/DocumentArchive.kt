@@ -17,7 +17,15 @@ import java.util.zip.ZipOutputStream
 object DocumentArchive {
 
     const val MANIFEST = "manifest.json"
-    private const val FORMAT_VERSION = 1
+
+    /**
+     * 1 → 2 adds `tags` and `folder` to the manifest.
+     *
+     * Only added keys, never removed or renamed, so a version-1 archive from an older build still
+     * restores (it simply has no labels and lands unfiled) and an older build reading a version-2
+     * archive simply ignores the two keys it does not know.
+     */
+    private const val FORMAT_VERSION = 2
 
     /** Writes [manifest] plus every (entry name → file) pair into [target]. */
     fun write(target: File, manifest: JSONObject, images: List<Pair<String, File>>): Boolean =
@@ -96,13 +104,23 @@ object DocumentArchive {
         name: String,
         createdAt: Long,
         updatedAt: Long,
-        pages: List<ManifestPage>
+        pages: List<ManifestPage>,
+        /**
+         * The labels on the scan, exactly as the `documents.tags` column stores them. Without
+         * this a restore on a new phone brought the scans back but not their labels — the one
+         * thing tags are for is surviving a phone change.
+         */
+        tags: String = "",
+        /** The folder **by name**, because a folder row on the new phone is a new row. */
+        folderName: String? = null
     ): JSONObject = JSONObject().apply {
         put("version", FORMAT_VERSION)
         put("id", documentId)
         put("name", name)
         put("createdAt", createdAt)
         put("updatedAt", updatedAt)
+        if (tags.isNotBlank()) put("tags", tags)
+        if (!folderName.isNullOrBlank()) put("folder", folderName)
         put("pages", JSONArray().apply {
             pages.forEach { page ->
                 put(JSONObject().apply {
@@ -145,7 +163,11 @@ object DocumentArchive {
         val name: String,
         val createdAt: Long,
         val updatedAt: Long,
-        val pages: List<ManifestPage>
+        val pages: List<ManifestPage>,
+        /** Comma-separated labels; empty for a version-1 archive. */
+        val tags: String = "",
+        /** Folder name to file it under, or null when it was unfiled (or archived before v2). */
+        val folderName: String? = null
     )
 
     fun parseManifest(json: JSONObject): RestoredDocument? = runCatching {
@@ -173,7 +195,9 @@ object DocumentArchive {
             name = json.optString("name"),
             createdAt = json.optLong("createdAt"),
             updatedAt = json.optLong("updatedAt"),
-            pages = pages
+            pages = pages,
+            tags = json.optString("tags"),
+            folderName = json.optString("folder").ifBlank { null }
         )
     }.getOrNull()
 }
