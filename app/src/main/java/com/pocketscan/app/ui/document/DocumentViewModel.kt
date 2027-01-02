@@ -363,6 +363,16 @@ class DocumentViewModel(
     private fun Throwable.friendly(): String =
         message?.takeIf { it.isNotBlank() } ?: javaClass.simpleName
 
+    private companion object {
+        /**
+         * Word's official MIME type for `.docx`. Named here rather than inline so the share sheet
+         * and the notification cannot drift apart, and so a reader sees there is nothing exotic
+         * about a "Word document" — it is a zip of XML.
+         */
+        const val DOCX_MIME =
+            "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+    }
+
     /** "1.4 MB", for the message after an export. */
     private fun humanSize(bytes: Long): String = when {
         bytes >= 1_048_576 -> String.format(java.util.Locale.getDefault(), "%.1f MB", bytes / 1_048_576f)
