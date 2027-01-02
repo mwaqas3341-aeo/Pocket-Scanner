@@ -18,9 +18,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Collections
-import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material.icons.filled.PhotoLibrary
+import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -36,16 +36,73 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 
 /**
- * The "where does this page come from" sheet.
+ * "Scan" — and the only question the camera actually needs answered: **one page or many?**
  *
- * Single vs batch is asked here, in plain words, instead of being a hidden setting: it is the
- * one choice that changes how the camera behaves afterwards.
+ * Two options, in the biggest type on the sheet, because that is the whole decision. The camera
+ * repeats the same two choices as a switch at the top of the viewfinder, so this sheet is a
+ * shortcut rather than a gate: pick one, or pick the other from inside the camera without coming
+ * back here.
+ *
+ * The old sheet had five rows — camera single, camera batch, gallery one, gallery several, PDF —
+ * which mixed two different intentions ("take a photo" and "use something I already have") and
+ * made a one-tap decision into a menu. Scanning and importing are now separate buttons, and each
+ * one asks only what it needs (see [ImportSheet]).
  */
 @Composable
-fun NewScanSheet(
+fun ScanModeSheet(
     onDismiss: () -> Unit,
-    onCamera: (batch: Boolean) -> Unit,
-    onGallery: (multiple: Boolean) -> Unit,
+    onSingle: () -> Unit,
+    onBatch: () -> Unit
+) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(start = 20.dp, end = 20.dp, bottom = 16.dp)
+        ) {
+            Text(
+                text = "Scan",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold
+            )
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = "One page, or a whole document? You can switch inside the camera too.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Spacer(Modifier.height(14.dp))
+
+            ModeCard(
+                icon = Icons.Filled.PhotoCamera,
+                title = "Single page",
+                subtitle = "One photo, then straight to cropping",
+                onClick = onSingle
+            )
+            Spacer(Modifier.height(10.dp))
+            ModeCard(
+                icon = Icons.Filled.Collections,
+                title = "Batch",
+                subtitle = "Keep shooting — one document, many pages",
+                onClick = onBatch
+            )
+        }
+    }
+}
+
+/**
+ * "Import" — the two things that actually exist on a phone: photos, or a PDF.
+ *
+ * Photos are always multi-select: the picker lets somebody take one, three or thirty, and asking
+ * which before opening it was a question with only downside. A single PDF is imported as pages
+ * through the same reader the Tools tab uses.
+ */
+@Composable
+fun ImportSheet(
+    onDismiss: () -> Unit,
+    onPhotos: () -> Unit,
     onPdf: () -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -54,54 +111,41 @@ fun NewScanSheet(
             modifier = Modifier
                 .fillMaxWidth()
                 .navigationBarsPadding()
-                .padding(start = 20.dp, end = 20.dp, bottom = 12.dp)
+                .padding(start = 20.dp, end = 20.dp, bottom = 16.dp)
         ) {
-            Text("New scan", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+            Text(
+                text = "Import",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold
+            )
             Spacer(Modifier.height(4.dp))
             Text(
-                "Single page shoots one photo and goes straight to crop. Batch keeps the camera open for a whole document.",
+                text = "Bring in something you already have.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             Spacer(Modifier.height(14.dp))
 
-            SheetOption(
-                icon = Icons.Filled.PhotoCamera,
-                title = "Camera \u00b7 single page",
-                subtitle = "One photo, auto-cropped, done"
-            ) { onCamera(false) }
-
-            SheetOption(
-                icon = Icons.Filled.Collections,
-                title = "Camera \u00b7 batch",
-                subtitle = "Many photos, one document"
-            ) { onCamera(true) }
-
-            SheetOption(
+            ModeCard(
                 icon = Icons.Filled.PhotoLibrary,
-                title = "Gallery \u00b7 one image",
-                subtitle = "Pick a single photo you already took"
-            ) { onGallery(false) }
-
-            SheetOption(
-                icon = Icons.Filled.PhotoLibrary,
-                title = "Gallery \u00b7 several images",
-                subtitle = "Pick up to 30 photos at once"
-            ) { onGallery(true) }
-
-            SheetOption(
+                title = "Photos",
+                subtitle = "Choose one or several pictures from the gallery",
+                onClick = onPhotos
+            )
+            Spacer(Modifier.height(10.dp))
+            ModeCard(
                 icon = Icons.Filled.PictureAsPdf,
                 title = "PDF file",
-                subtitle = "Import pages out of an existing PDF"
-            ) { onPdf() }
-
-            Spacer(Modifier.height(6.dp))
+                subtitle = "Turn an existing PDF into scan pages you can crop and search",
+                onClick = onPdf
+            )
         }
     }
 }
 
+/** A big, tappable row: icon, title, one line of explanation. */
 @Composable
-private fun SheetOption(
+private fun ModeCard(
     icon: ImageVector,
     title: String,
     subtitle: String,
@@ -110,29 +154,35 @@ private fun SheetOption(
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .background(
+                MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                RoundedCornerShape(18.dp)
+            )
             .clickable(onClick = onClick)
-            .padding(vertical = 10.dp),
+            .padding(horizontal = 16.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Box(
             modifier = Modifier
-                .size(42.dp)
+                .size(46.dp)
                 .background(MaterialTheme.colorScheme.secondaryContainer, CircleShape),
             contentAlignment = Alignment.Center
         ) {
             Icon(
                 imageVector = icon,
                 contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSecondaryContainer,
-                modifier = Modifier.size(21.dp)
+                tint = MaterialTheme.colorScheme.contentColorFor(
+                    MaterialTheme.colorScheme.secondaryContainer
+                ),
+                modifier = Modifier.size(23.dp)
             )
         }
         Spacer(Modifier.width(14.dp))
         Column {
             Text(
                 text = title,
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.Medium
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold
             )
             Text(
                 text = subtitle,

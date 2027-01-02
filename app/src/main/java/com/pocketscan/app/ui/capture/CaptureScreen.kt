@@ -120,8 +120,14 @@ fun CaptureScreen(
     var camera by remember { mutableStateOf<Camera?>(null) }
     var torchOn by remember { mutableStateOf(false) }
     var zoomRatio by remember { mutableStateOf(1f) }
+    // Single or batch is chosen before the camera opens, but it is also a switch in the
+    // viewfinder: the mode changes the shutter, so it has to be reachable without backing out
+    // to a menu and losing the page you are standing over.
+    var captureMode by remember(mode) { mutableStateOf(mode) }
     // Live border guide: the detector's outline, and the frame it was measured on.
-    var edgeMode by remember { mutableStateOf(false) }
+    // On by default — "point it at the paper and the app shows you the paper" is the
+    // behaviour people expect from a scanner, not a hidden toggle.
+    var edgeMode by remember { mutableStateOf(true) }
     var edgeQuad by remember { mutableStateOf<NormQuad?>(null) }
     var edgeAspect by remember { mutableStateOf(0f) }
     var previewSize by remember { mutableStateOf(IntSize.Zero) }
@@ -156,7 +162,7 @@ fun CaptureScreen(
                 override fun onImageSaved(results: ImageCapture.OutputFileResults) {
                     capturing = false
                     viewModel.addCapture(file.absolutePath)
-                    if (mode == CaptureMode.SINGLE) {
+                    if (captureMode == CaptureMode.SINGLE) {
                         // Single page: shoot once, then go straight to crop — no second tap.
                         viewModel.finish(onFinished)
                     }
@@ -214,10 +220,17 @@ fun CaptureScreen(
                     .fillMaxSize()
                     .onSizeChanged { previewSize = it }
             ) {
-                val quad = edgeQuad ?: return@Canvas
                 val viewWidth = size.width
                 val viewHeight = size.height
-                if (viewWidth <= 0f || viewHeight <= 0f || edgeAspect <= 0f) return@Canvas
+                if (viewWidth <= 0f || viewHeight <= 0f) return@Canvas
+
+                val quad = edgeQuad
+                if (quad == null || edgeAspect <= 0f) {
+                    // Nothing found yet: show the frame a page should fill, so the guide is
+                    // something to aim with rather than a line that appears after the fact.
+                    drawFrameGuide(viewWidth, viewHeight)
+                    return@Canvas
+                }
 
                 // The preview is FILL_CENTER: the picture is scaled to cover the view and
                 // centre-cropped, so a point's position is the centre-crop maths below.
@@ -339,22 +352,6 @@ fun CaptureScreen(
                 Icon(Icons.Filled.Close, contentDescription = "Close", tint = Color.White)
             }
             Spacer(Modifier.weight(1f))
-            Surface(
-                color = Color.Black.copy(alpha = 0.45f),
-                shape = RoundedCornerShape(50)
-            ) {
-                Text(
-                    text = when {
-                        mode == CaptureMode.SINGLE -> "Single page"
-                        captured.isEmpty() -> "Batch \u00b7 no pages yet"
-                        else -> "Batch \u00b7 ${captured.size} page(s)"
-                    },
-                    color = Color.White,
-                    style = MaterialTheme.typography.labelLarge,
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)
-                )
-            }
-            Spacer(Modifier.weight(1f))
             IconButton(onClick = {
                 edgeMode = !edgeMode
                 if (!edgeMode) edgeQuad = null else autoMode = false
@@ -388,12 +385,39 @@ fun CaptureScreen(
             }
         }
 
+        // Single or batch, right where the picture is: the one setting that changes what the
+        // shutter does, so it must not be behind a menu.
+        Surface(
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .statusBarsPadding()
+                .padding(top = 56.dp),
+            color = Color.Black.copy(alpha = 0.5f),
+            shape = RoundedCornerShape(50)
+        ) {
+            Row(
+                modifier = Modifier.padding(4.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                ModePill(
+                    label = "Single page",
+                    selected = captureMode == CaptureMode.SINGLE,
+                    onClick = { captureMode = CaptureMode.SINGLE }
+                )
+                ModePill(
+                    label = if (captured.isEmpty()) "Batch" else "Batch \u00b7 ${captured.size}",
+                    selected = captureMode == CaptureMode.BATCH,
+                    onClick = { captureMode = CaptureMode.BATCH }
+                )
+            }
+        }
+
         if (autoMode) {
             Surface(
                 modifier = Modifier
                     .align(Alignment.TopCenter)
                     .statusBarsPadding()
-                    .padding(top = 64.dp),
+                    .padding(top = 112.dp),
                 color = Color.Black.copy(alpha = 0.55f),
                 shape = RoundedCornerShape(50)
             ) {
@@ -415,7 +439,7 @@ fun CaptureScreen(
                 .navigationBarsPadding()
                 .padding(vertical = 14.dp)
         ) {
-            if (captured.isNotEmpty() && mode == CaptureMode.BATCH) {
+            if (captured.isNotEmpty()) {
                 LazyRow(
                     contentPadding = PaddingValues(horizontal = 16.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -472,7 +496,7 @@ fun CaptureScreen(
                     modifier = Modifier.width(96.dp),
                     contentAlignment = Alignment.Center
                 ) {
-                    if (captured.isNotEmpty() && mode == CaptureMode.BATCH) {
+                    if (captured.isNotEmpty()) {
                         Button(
                             onClick = { viewModel.finish(onFinished) },
                             enabled = !saving
@@ -552,5 +576,61 @@ private fun PermissionPrompt(onRequest: () -> Unit, modifier: Modifier = Modifie
         )
         Spacer(Modifier.height(16.dp))
         Button(onClick = onRequest) { Text("Allow camera") }
+    }
+}
+
+/**
+ * The aiming frame shown before the detector has found anything: a quiet rectangle with four
+ * corner brackets, the same visual language as the detected outline that replaces it.
+ */
+private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawFrameGuide(
+    viewWidth: Float,
+    viewHeight: Float
+) {
+    val left = viewWidth * 0.08f
+    val right = viewWidth * 0.92f
+    val top = viewHeight * 0.20f
+    val bottom = viewHeight * 0.78f
+    val dim = Color.White.copy(alpha = 0.55f)
+    val thin = 3f
+
+    // The rectangle itself, faint, then heavier corners — corners read as "aim here".
+    drawLine(dim.copy(alpha = 0.25f), Offset(left, top), Offset(right, top), thin)
+    drawLine(dim.copy(alpha = 0.25f), Offset(right, top), Offset(right, bottom), thin)
+    drawLine(dim.copy(alpha = 0.25f), Offset(right, bottom), Offset(left, bottom), thin)
+    drawLine(dim.copy(alpha = 0.25f), Offset(left, bottom), Offset(left, top), thin)
+
+    val armX = (right - left) * 0.16f
+    val armY = (bottom - top) * 0.16f
+    val strong = 6f
+    // Top-left
+    drawLine(dim, Offset(left, top), Offset(left + armX, top), strong)
+    drawLine(dim, Offset(left, top), Offset(left, top + armY), strong)
+    // Top-right
+    drawLine(dim, Offset(right, top), Offset(right - armX, top), strong)
+    drawLine(dim, Offset(right, top), Offset(right, top + armY), strong)
+    // Bottom-left
+    drawLine(dim, Offset(left, bottom), Offset(left + armX, bottom), strong)
+    drawLine(dim, Offset(left, bottom), Offset(left, bottom - armY), strong)
+    // Bottom-right
+    drawLine(dim, Offset(right, bottom), Offset(right - armX, bottom), strong)
+    drawLine(dim, Offset(right, bottom), Offset(right, bottom - armY), strong)
+}
+
+/** One half of the Single / Batch switch. */
+@Composable
+private fun ModePill(label: String, selected: Boolean, onClick: () -> Unit) {
+    Surface(
+        color = if (selected) Color(0xFF60A5FA) else Color.Transparent,
+        shape = RoundedCornerShape(50),
+        modifier = Modifier.clickable(onClick = onClick)
+    ) {
+        Text(
+            text = label,
+            color = if (selected) Color.Black else Color.White,
+            style = MaterialTheme.typography.labelLarge,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)
+        )
     }
 }

@@ -1,6 +1,6 @@
 # PocketScan — test plan
 
-**Version under test:** 1.22.0 (versionCode 37)
+**Version under test:** 1.23.0 (versionCode 38)
 **APK:** https://github.com/mwaqas3341-aeo/Pocket-Scanner/releases/latest
 **Machine-readable index:** [`TESTING-MANIFEST.json`](TESTING-MANIFEST.json)
 **Time needed:** about 45 minutes for the whole list, or 10 minutes for the "smoke" tests (marked 🔥).
@@ -50,10 +50,12 @@ Screenshot:  (optional) build/Logcat text if you have it
 
 | ID | 🔥 | Test | Steps | Expected |
 |----|---|------|-------|----------|
-| B-01 | 🔥 | Ask single or batch | Home → Scan | A sheet asks single / batch / gallery one / gallery several / PDF file |
-| B-02 | 🔥 | Single page | Choose "Camera · single page", shoot one photo | Straight to the crop editor; **no** second shot is requested |
-| B-03 |  | Batch | Choose "Camera · batch", shoot 3 pages | Camera stays open; each shot is added; the crop editor then walks the pages one at a time |
-| B-04 |  | Live border guide | In the viewfinder tap the crop-frame icon, point at a sheet on a desk | A blue outline follows the paper, sitting **on** the paper, not offset from it |
+| B-01 | 🔥 | Scan asks one question | Home → **Scan** | A short sheet with exactly **two** options: **Single page** and **Batch**. No gallery, no PDF, no five-row list |
+| B-02 | 🔥 | Single page | Choose **Single page**, shoot one photo | Straight to the crop editor; **no** second shot is requested |
+| B-03 |  | Batch | Choose **Batch**, shoot 3 pages | Camera stays open; each shot is added; the crop editor then walks the pages one at a time |
+| B-04 | 🔥 | Border guide, on by default | Just open the camera, point at a sheet on a desk | Before anything is found: a corner-bracket aiming frame. Once paper is visible: a blue outline sitting **on** the paper, not offset from it |
+| B-11 |  | Switch mode inside the camera | In the viewfinder tap **Single page**, then **Batch** | The highlight moves and the shutter behaviour changes; you never leave the camera |
+| B-12 |  | Import asks only two things | Home → **Import** | Exactly **Photos** (choose one or several) and **PDF file**. Choosing Photos opens a picker that allows more than one picture |
 | B-05 | 🔥 | Auto-crop accuracy | Photograph a white page on a white desk at a slight angle | All four corners are on the page edge; the result looks rectangular |
 | B-06 |  | Manual corners | Drag a corner in the crop editor | The quad follows the finger; the preview updates |
 | B-07 |  | Filters | Try Original / Colour / Grey / B&W / Sharpen | Each visibly changes the page; B&W makes text crisper |
@@ -185,6 +187,7 @@ Screenshot:  (optional) build/Logcat text if you have it
 
 | App version | Change to the plan |
 |-------------|--------------------|
+| 1.23.0 | Rewrote B-01 to B-04 (Scan vs Import, border guide on by default) and added B-11, B-12 |
 | 1.22.0 | Added G-10 to G-12 (choose a script, its silent download, back to Latin) |
 | 1.21.0 | Added J-09 to J-12 (tags: one scan, several scans, filter, searchable) |
 | 1.20.0 | Added H-10 to H-12 (Word export, one long image, empty document) |

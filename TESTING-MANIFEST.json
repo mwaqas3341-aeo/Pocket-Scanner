@@ -1,8 +1,8 @@
 {
   "app": "PocketScan",
   "package": "com.pocketscan.app",
-  "versionName": "1.22.0",
-  "versionCode": 37,
+  "versionName": "1.23.0",
+  "versionCode": 38,
   "apk": "https://github.com/mwaqas3341-aeo/Pocket-Scanner/releases/latest",
   "testPlan": "TESTING.md",
   "updated": "2026-12-31",
@@ -109,7 +109,7 @@
         {
           "id": "B-01",
           "smoke": true,
-          "title": "Scan asks single or batch first",
+          "title": "Scan asks only single or batch",
           "status": "untested",
           "device": "",
           "android": "",
@@ -136,7 +136,7 @@
         {
           "id": "B-04",
           "smoke": false,
-          "title": "Live border guide sits on the paper",
+          "title": "Border guide is on and sits on the paper",
           "status": "untested",
           "device": "",
           "android": "",
@@ -191,6 +191,24 @@
           "id": "B-10",
           "smoke": false,
           "title": "Reset returns to the original capture",
+          "status": "untested",
+          "device": "",
+          "android": "",
+          "note": ""
+        },
+        {
+          "id": "B-11",
+          "smoke": false,
+          "title": "Single / Batch can be switched inside the camera",
+          "status": "untested",
+          "device": "",
+          "android": "",
+          "note": ""
+        },
+        {
+          "id": "B-12",
+          "smoke": false,
+          "title": "Import offers only photos (several) and PDF",
           "status": "untested",
           "device": "",
           "android": "",

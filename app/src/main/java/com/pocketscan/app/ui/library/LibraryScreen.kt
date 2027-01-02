@@ -96,7 +96,8 @@ import com.pocketscan.app.data.db.PageMatch
 import com.pocketscan.app.ui.components.FileImage
 import com.pocketscan.app.ui.components.TagDialog
 import com.pocketscan.app.ui.components.HomeTab
-import com.pocketscan.app.ui.components.NewScanSheet
+import com.pocketscan.app.ui.components.ImportSheet
+import com.pocketscan.app.ui.components.ScanModeSheet
 import com.pocketscan.app.ui.components.PocketScanBottomBar
 import com.pocketscan.app.ui.containerFactory
 import com.pocketscan.app.ui.home.HomeHeader
@@ -138,7 +139,10 @@ fun LibraryScreen(
     val allTags by viewModel.allTags.collectAsStateWithLifecycle()
 
     var searchQuery by remember { mutableStateOf("") }
-    var showSourceSheet by remember { mutableStateOf(false) }
+    // Scan and Import are two different intentions, so they get two different, short
+    // sheets instead of one long list that mixes both.
+    var showScanSheet by remember { mutableStateOf(false) }
+    var showImportSheet by remember { mutableStateOf(false) }
     var appMenuOpen by remember { mutableStateOf(false) }
     var showAbout by remember { mutableStateOf(false) }
     var renameTarget by remember { mutableStateOf<DocumentEntity?>(null) }
@@ -164,21 +168,6 @@ fun LibraryScreen(
         viewModel.importImages(uris) { documentId, firstPageId ->
             // Straight into the crop editor for the first imported page.
             if (firstPageId != null) onEditPage(firstPageId, documentId) else onOpenDocument(documentId)
-        }
-    }
-
-    // Single-image import: same pipeline, one page instead of thirty.
-    val singleImageLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.PickVisualMedia()
-    ) { uri ->
-        if (uri != null) {
-            viewModel.importImages(listOf(uri)) { documentId, firstPageId ->
-                if (firstPageId != null) {
-                    onEditPage(firstPageId, documentId)
-                } else {
-                    onOpenDocument(documentId)
-                }
-            }
         }
     }
 
@@ -414,7 +403,7 @@ fun LibraryScreen(
         floatingActionButton = {
             if (selectedIds.isEmpty()) {
                 ExtendedFloatingActionButton(
-                    onClick = { showSourceSheet = true },
+                    onClick = { showScanSheet = true },
                     icon = { Icon(Icons.Filled.DocumentScanner, contentDescription = null) },
                     text = { Text("Scan") }
                 )
@@ -446,8 +435,8 @@ fun LibraryScreen(
                 if (!searchActive) {
                     item(key = "home-header") {
                         HomeHeader(
-                            onScan = { showSourceSheet = true },
-                            onImport = { showSourceSheet = true },
+                            onScan = { showScanSheet = true },
+                            onImport = { showImportSheet = true },
                             onOpenTools = onOpenTools,
                             onOpenTool = onOpenTool
                         )
@@ -577,27 +566,33 @@ fun LibraryScreen(
         }
     }
 
-    if (showSourceSheet) {
-        NewScanSheet(
-            onDismiss = { showSourceSheet = false },
-            onCamera = { batch ->
-                showSourceSheet = false
-                onNewScan(batch)
+    if (showScanSheet) {
+        ScanModeSheet(
+            onDismiss = { showScanSheet = false },
+            onSingle = {
+                showScanSheet = false
+                onNewScan(false)
             },
-            onGallery = { multiple ->
-                showSourceSheet = false
-                if (multiple) {
-                    galleryLauncher.launch(
-                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                    )
-                } else {
-                    singleImageLauncher.launch(
-                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                    )
-                }
+            onBatch = {
+                showScanSheet = false
+                onNewScan(true)
+            }
+        )
+    }
+
+    if (showImportSheet) {
+        ImportSheet(
+            onDismiss = { showImportSheet = false },
+            onPhotos = {
+                showImportSheet = false
+                // Always the multi-select picker: it happily returns one photo, and asking
+                // "how many?" before opening the gallery was a question with no upside.
+                galleryLauncher.launch(
+                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                )
             },
             onPdf = {
-                showSourceSheet = false
+                showImportSheet = false
                 onImportPdf()
             }
         )
