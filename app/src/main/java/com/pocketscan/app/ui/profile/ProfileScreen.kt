@@ -57,6 +57,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.pocketscan.app.BuildConfig
 import com.pocketscan.app.ui.backup.BackupViewModel
+import com.pocketscan.app.ocr.OcrScript
 import com.pocketscan.app.ui.components.HomeTab
 import com.pocketscan.app.ui.components.PocketScanBottomBar
 import com.pocketscan.app.ui.containerFactory
@@ -87,11 +88,13 @@ fun ProfileScreen(
     val backupState by backupViewModel.state.collectAsStateWithLifecycle()
 
     var showAppearance by remember { mutableStateOf(false) }
+    var showScript by remember { mutableStateOf(false) }
     var showMeteredConsent by remember { mutableStateOf(false) }
     val autoCheck by container.updatePreferences.autoCheck.collectAsStateWithLifecycle()
     val autoDownload by container.updatePreferences.autoDownload.collectAsStateWithLifecycle()
     val allowMetered by container.updatePreferences.allowMetered.collectAsStateWithLifecycle()
     val appearance by container.appearance.mode.collectAsStateWithLifecycle()
+    val ocrScript by container.ocrLanguage.script.collectAsStateWithLifecycle()
     var documentCount by remember { mutableStateOf(0) }
     var pageCount by remember { mutableStateOf(0) }
     var storageBytes by remember { mutableStateOf(0L) }
@@ -316,6 +319,101 @@ fun ProfileScreen(
                     },
                     confirmButton = {
                         TextButton(onClick = { showAppearance = false }) { Text("Close") }
+                    }
+                )
+            }
+
+            Spacer(Modifier.height(20.dp))
+
+            // ---- text recognition: which script the reader reads
+            Text(
+                "Text recognition",
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(start = 4.dp, bottom = 8.dp)
+            )
+            Surface(
+                shape = RoundedCornerShape(18.dp),
+                color = MaterialTheme.colorScheme.surface,
+                tonalElevation = 1.dp,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { showScript = true }
+                        .padding(16.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            text = "Reading ${ocrScript.label}",
+                            style = MaterialTheme.typography.titleSmall
+                        )
+                        Text(
+                            text = ocrScript.languages,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            text = "Tap to change. Each script's reader downloads itself once, " +
+                                "on Wi-Fi, the first time it is used.",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                    Spacer(Modifier.size(12.dp))
+                    Text(
+                        text = ocrScript.sample,
+                        style = MaterialTheme.typography.headlineSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+
+            if (showScript) {
+                AlertDialog(
+                    onDismissRequest = { showScript = false },
+                    title = { Text("Which script do you scan?") },
+                    text = {
+                        Column(Modifier.verticalScroll(rememberScrollState())) {
+                            OcrScript.entries.forEach { option ->
+                                ListItem(
+                                    headlineContent = {
+                                        Text("${option.sample}   ${option.label}")
+                                    },
+                                    supportingContent = {
+                                        Text(
+                                            text = option.languages,
+                                            style = MaterialTheme.typography.bodySmall
+                                        )
+                                    },
+                                    leadingContent = {
+                                        RadioButton(
+                                            selected = ocrScript == option,
+                                            onClick = null
+                                        )
+                                    },
+                                    modifier = Modifier.clickable {
+                                        container.ocrLanguage.setScript(option)
+                                        showScript = false
+                                    }
+                                )
+                            }
+                            Spacer(Modifier.height(10.dp))
+                            Text(
+                                text = "No on-device model exists for " +
+                                    OcrScript.unsupported.joinToString(", ") +
+                                    ". Those scripts are named here rather than offered, because " +
+                                    "a reader that cannot read them would just produce rubbish.",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    },
+                    confirmButton = {
+                        TextButton(onClick = { showScript = false }) { Text("Close") }
                     }
                 )
             }

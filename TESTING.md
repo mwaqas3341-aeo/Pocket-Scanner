@@ -1,6 +1,6 @@
 # PocketScan — test plan
 
-**Version under test:** 1.21.0 (versionCode 36)
+**Version under test:** 1.22.0 (versionCode 37)
 **APK:** https://github.com/mwaqas3341-aeo/Pocket-Scanner/releases/latest
 **Machine-readable index:** [`TESTING-MANIFEST.json`](TESTING-MANIFEST.json)
 **Time needed:** about 45 minutes for the whole list, or 10 minutes for the "smoke" tests (marked 🔥).
@@ -126,6 +126,9 @@ Screenshot:  (optional) build/Logcat text if you have it
 | G-07 |  | Edit survives a stamp | Correct the text, then add a stamp to that page | The correction is still there |
 | G-08 |  | "Read again" warns | Tap the refresh icon in Extract text | A dialog warns it will replace hand edits, with "Keep my text" as the safe answer |
 | G-09 |  | Search uses the correction | Correct a distinctive word, go Home, search that word | The scan is found; searching the *old* word finds nothing |
+| G-10 | 🔥 | Change the script | Profile → **Text recognition** → pick **Devanagari** | The card shows "Reading Devanagari"; the other scripts stay listed and Arabic/Urdu are named as unavailable |
+| G-11 |  | A new script's reader downloads itself | With Devanagari chosen, open a page → ⋮ → Extract text | Either Hindi text appears, or the card says the Devanagari reader is downloading on Wi-Fi. No prompt, no cost on mobile data |
+| G-12 |  | Back to Latin | Profile → Text recognition → **Latin**, then re-read a page | English text again; pages already read keep their old text until you press "Read again" |
 
 ## H. Exports
 
@@ -182,6 +185,7 @@ Screenshot:  (optional) build/Logcat text if you have it
 
 | App version | Change to the plan |
 |-------------|--------------------|
+| 1.22.0 | Added G-10 to G-12 (choose a script, its silent download, back to Latin) |
 | 1.21.0 | Added J-09 to J-12 (tags: one scan, several scans, filter, searchable) |
 | 1.20.0 | Added H-10 to H-12 (Word export, one long image, empty document) |
 | 1.19.0 | Added A-05 to A-08 (auto-check / auto-download / mobile-data consent) and A-09 (share) |

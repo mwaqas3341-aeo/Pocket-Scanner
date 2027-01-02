@@ -12,6 +12,7 @@ import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
+import com.pocketscan.app.data.OcrLanguagePreferences
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -38,15 +39,34 @@ object OcrModel {
 
     private const val WORK_NAME = "pocketscan-ocr-model"
     private const val PREFS = "pocketscan_ocr_model"
+    /** Written by versions before multi-script support: it meant "Latin is installed". */
     private const val KEY_READY = "ready"
+    private const val KEY_READY_SCRIPTS = "ready_scripts"
 
-    /** True once a recognition call has actually gone through on this device. */
-    fun isReady(context: Context): Boolean =
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY_READY, false)
+    /**
+     * True once a recognition call for [script] has actually gone through on this device.
+     *
+     * Readiness is remembered **per script**, because each script is a separate Play services
+     * module: a phone that has Latin installed has nothing at all for Hindi, and saying otherwise
+     * would turn "waiting for the download" into "recognition failed".
+     */
+    fun isReady(
+        context: Context,
+        script: OcrScript = OcrLanguagePreferences.current(context)
+    ): Boolean {
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val ready = prefs.getStringSet(KEY_READY_SCRIPTS, null)
+            // An install from before v1.22 has only the old flag, and it meant Latin.
+            ?: return prefs.getBoolean(KEY_READY, false) && script == OcrScript.LATIN
+        return ready.contains(script.id)
+    }
 
-    internal fun markReady(context: Context) {
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            .edit().putBoolean(KEY_READY, true).apply()
+    internal fun markReady(context: Context, script: OcrScript) {
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        // A set handed back by SharedPreferences must not be mutated in place, so copy it.
+        val ready = HashSet(prefs.getStringSet(KEY_READY_SCRIPTS, null) ?: emptySet())
+        ready.add(script.id)
+        prefs.edit().putStringSet(KEY_READY_SCRIPTS, ready).apply()
     }
 
     /**
@@ -54,7 +74,8 @@ object OcrModel {
      * keeps a single copy of the job.
      */
     fun schedule(context: Context) {
-        if (isReady(context)) return
+        val script = OcrLanguagePreferences.current(context)
+        if (isReady(context, script)) return
         val request = OneTimeWorkRequestBuilder<OcrModelWorker>()
             .setConstraints(
                 Constraints.Builder()
@@ -62,17 +83,25 @@ object OcrModel {
                     .build()
             )
             .build()
+        // One queue per script: switching to Hindi while English is still arriving must not
+        // cancel the English download, and asking twice for the same script must not double it.
         WorkManager.getInstance(context).enqueueUniqueWork(
-            WORK_NAME,
+            "$WORK_NAME-${script.id}",
             ExistingWorkPolicy.KEEP,
             request
         )
     }
 
-    /** The line shown in the app while the model is still on its way. */
-    const val WAITING_MESSAGE =
+    /** The line shown in the app while a model is still on its way. */
+    val WAITING_MESSAGE: String =
         "The text reader downloads itself once, in the background, over Wi-Fi only. " +
             "Until it arrives a scan still saves and exports — it just has no searchable text yet."
+
+    /** The same promise, naming the script that is being fetched. */
+    fun waitingMessage(script: OcrScript): String =
+        "The ${script.label} text reader downloads itself once, in the background, over Wi-Fi " +
+            "only. Until it arrives a scan still saves and exports — it just has no searchable " +
+            "text yet."
 
     /**
      * Runs one deliberately tiny recognition to make Play services fetch the module.
@@ -81,14 +110,18 @@ object OcrModel {
      * real page takes, costs nothing, and tells us whether the recogniser is installed.
      */
     internal suspend fun warmUp(context: Context): Boolean = withContext(Dispatchers.Default) {
-        val engine = MlKitOcrEngine(context, trackModel = false)
+        // Warm up exactly the script that is selected: the other modules are not needed until
+        // somebody picks them, and fetching them behind the user's back would spend their Wi-Fi
+        // on something they never asked for.
+        val script = OcrLanguagePreferences.current(context)
+        val engine = MlKitOcrEngine(context, trackModel = false, scriptOverride = script)
         try {
             val bitmap = sample()
             // Any answer at all — even an empty one — means the recogniser ran, so the
             // model is installed. A missing model throws instead.
             engine.recognize(bitmap)
             bitmap.recycle()
-            markReady(context)
+            markReady(context, script)
             true
         } catch (error: Throwable) {
             false

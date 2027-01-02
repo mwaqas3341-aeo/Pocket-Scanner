@@ -99,7 +99,8 @@ fun OcrScreen(
     var showRerunWarning by remember { mutableStateOf(false) }
     // The model lives in Play services now; while it is arriving we say so instead of letting
     // an empty result look like a failed scan.
-    val modelReady = remember { OcrModel.isReady(context) }
+    val ocrScript = remember { com.pocketscan.app.data.OcrLanguagePreferences.current(context) }
+    val modelReady = remember { OcrModel.isReady(context, ocrScript) }
 
     if (showRerunWarning) {
         AlertDialog(
@@ -249,7 +250,7 @@ fun OcrScreen(
                         )
                         Spacer(Modifier.width(10.dp))
                         Text(
-                            text = OcrModel.WAITING_MESSAGE,
+                            text = OcrModel.waitingMessage(ocrScript),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSecondaryContainer
                         )

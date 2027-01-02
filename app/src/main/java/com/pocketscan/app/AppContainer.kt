@@ -13,6 +13,7 @@ import com.pocketscan.app.backup.DriveAuth
 import com.pocketscan.app.backup.DriveBackupManager
 import com.pocketscan.app.data.AppearancePreferences
 import com.pocketscan.app.data.NamePreferences
+import com.pocketscan.app.data.OcrLanguagePreferences
 import com.pocketscan.app.data.UpdatePreferences
 import com.pocketscan.app.logo.AutoLogo
 import com.pocketscan.app.logo.LogoPreferences
@@ -41,8 +42,15 @@ class AppContainer(val context: Context) {
     val pdfExporter: PdfExporter by lazy { PdfExporter(appContext) }
     val database: AppDatabase by lazy { AppDatabase.get(appContext) }
 
-    /** The recogniser reports whether Play services has delivered the model yet. */
+    /**
+     * The recogniser reports whether Play services has delivered the model for the chosen script
+     * yet. It reads that choice from [ocrLanguage] on every call, so switching script needs no
+     * new engine and no restart.
+     */
     val ocrEngine: OcrEngine by lazy { MlKitOcrEngine(appContext) }
+
+    /** Which script the text reader reads (Profile → Text recognition). */
+    val ocrLanguage: OcrLanguagePreferences by lazy { OcrLanguagePreferences(appContext) }
 
     /** Saved stamps and signatures (files, not rows — no schema change needed). */
     val stampStore: StampStore by lazy { StampStore(appContext) }

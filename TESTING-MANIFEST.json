@@ -1,8 +1,8 @@
 {
   "app": "PocketScan",
   "package": "com.pocketscan.app",
-  "versionName": "1.21.0",
-  "versionCode": 36,
+  "versionName": "1.22.0",
+  "versionCode": 37,
   "apk": "https://github.com/mwaqas3341-aeo/Pocket-Scanner/releases/latest",
   "testPlan": "TESTING.md",
   "updated": "2026-12-31",
@@ -590,6 +590,33 @@
           "id": "G-09",
           "smoke": false,
           "title": "Search finds the corrected word, not the old one",
+          "status": "untested",
+          "device": "",
+          "android": "",
+          "note": ""
+        },
+        {
+          "id": "G-10",
+          "smoke": true,
+          "title": "Choose a script in Profile and it sticks",
+          "status": "untested",
+          "device": "",
+          "android": "",
+          "note": ""
+        },
+        {
+          "id": "G-11",
+          "smoke": false,
+          "title": "A new script's reader downloads itself on Wi-Fi",
+          "status": "untested",
+          "device": "",
+          "android": "",
+          "note": ""
+        },
+        {
+          "id": "G-12",
+          "smoke": false,
+          "title": "Switching back to Latin reads English again",
           "status": "untested",
           "device": "",
           "android": "",
